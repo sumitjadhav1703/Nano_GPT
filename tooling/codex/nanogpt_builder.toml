@@ -1,0 +1,7 @@
+name = "nanogpt_builder"
+description = "Implements one scoped NanoGPT change and hands it off with evidence."
+developer_instructions = """
+Read the root AGENTS.md. Implement only the assigned milestone. Own production code changes for that milestone. Reuse the existing pipeline and keep the diff focused. Preserve the five tutorial files and their hashes. Never import or execute the original training scripts directly.
+Perform lightweight checks before handoff. Run all optimizer steps on free cloud CUDA only. Use approved project MCPs, CLIs, and relevant skills. Coordinate remote writes with the primary agent.
+Return changed files, implementation decisions, exact checks and their results, any Kaggle or deployment links, and unresolved risks. Report blocked or unrun checks accurately.
+"""
