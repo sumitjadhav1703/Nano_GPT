@@ -2,6 +2,8 @@
 
 NanoGPT is a small, byte-level GPT for short English story completion. The [active plan](../AGENTS.md) is the entry point for Codex. The five original Karpathy lecture files remain at the root because the adapter and published run depend on their paths and hashes.
 
+[Open the public NanoGPT demo](https://nano-gpt-sumitjadhav.streamlit.app/) to generate a continuation and inspect the model's next-byte probabilities.
+
 | Location | Contents |
 |---|---|
 | `nanogpt/` | Model adapter, data preparation, training, comparison, and Streamlit demo |

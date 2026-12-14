@@ -35,6 +35,8 @@ Codex loads custom project agents from `.codex/agents/` when available. The curr
 
 [Kaggle version 1 logs and output](https://www.kaggle.com/code/sumit1703/tinyverse-gpt-tinystories-training?scriptVersionId=382784787). This private run completed in 245.2 seconds, used one Tesla T4, and pinned TinyStories to `f54c09fd23315a6f9c86f9dc80f725de7d8f9c64`. The 10-step checkpoint resumed successfully to step 20. The output was recovered locally under `artifacts/kaggle-run-01/tinyverse-run/`. See the [recovery and evaluation record](docs/run-01-evaluation.md) for checksums and current status.
 
+**Release verified on 15 December 2026.** The [public demo](https://nano-gpt-sumitjadhav.streamlit.app/) serves the 3,000-step base GPT from the [private project repository](https://github.com/sumitjadhav1703/Nano_GPT). The reliability smoke, legacy evaluation, decoder trial, and 500-step Colab extension are complete. A signed-out request returned a continuation and matched all five reference probabilities. Defer further training or preference tuning until there is a new objective.
+
 | Model | Parameters | Steps | Held-out bits per byte ↓ |
 |---|---:|---:|---:|
 | Bigram, 50,000 stories | 65,536 | 2,500 | 6.948945 |

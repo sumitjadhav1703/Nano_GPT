@@ -50,11 +50,13 @@ The extension won 2 of 12 blind development pairs, lost 1, and tied 9 using the 
 
 ## Release
 
-The demo uses the 3,000-step base checkpoint at `weights/best.pt`. Only the inference checkpoint goes to the [private GitHub repository](https://github.com/sumitjadhav1703/Nano_GPT).
+The [public Streamlit demo](https://nano-gpt-sumitjadhav.streamlit.app/) uses Python 3.11 and the 3,000-step base checkpoint at `weights/best.pt`. The [private GitHub repository](https://github.com/sumitjadhav1703/Nano_GPT) contains this inference checkpoint. The test bits per byte above apply to Run 1. The release checkpoint was selected using validation loss and the development prompts.
 
 Two fresh CPU subprocesses on Colab imported PyTorch and the adapter in 1.55–1.93 s and loaded and validated the checkpoint in 57–100 ms. Both used one CPU thread. Across two fixed openings and three warm repeats each, generating 80 new bytes took 0.428–0.696 s. Those times describe the Colab runtime.
 
 For “Once upon a time, a fox found”, the model assigned the space byte `0x20` 91.7% probability. With seed 8209 it sampled “. She said, "I want to go you, what too you have her.” The continuation illustrates the demo's rough grammar. Generation in the interactive app uses a fresh sample.
+
+A signed-out browser request with the same opening and an 80-byte budget returned “a little garden with at the blank with other. Even they kept for the park a cum”. The continuation appeared 1.11 s after the click in that check. The probability table matched the independently computed softmax after rounding. It showed `0x20` at 91.7%, `0x2e` at 3.7%, `0x2c` at 2.0%, `0x21` at 0.6%, and `0x6c` at 0.6%.
 
 ## CLI and MCP access
 
