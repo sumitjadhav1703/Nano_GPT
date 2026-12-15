@@ -37,6 +37,8 @@ Codex loads custom project agents from `.codex/agents/` when available. The curr
 
 **Release verified on 15 December 2026.** The [public demo](https://nano-gpt-sumitjadhav.streamlit.app/) serves the 3,000-step base GPT from the [private project repository](https://github.com/sumitjadhav1703/Nano_GPT). The reliability smoke, legacy evaluation, decoder trial, and 500-step Colab extension are complete. A signed-out request returned a continuation and matched all five reference probabilities. Defer further training or preference tuning until there is a new objective.
 
+**Current workbench.** GitHub `main` updates the existing public app. Both corrected Kaggle follow-ups finished. The signed-out desktop and mobile workbench checks and run evidence are in the [release record](docs/run-01-evaluation.md). The [next model experiment](docs/model-improvement.md) focuses on coherence and relevance and sets the release gate before training.
+
 | Model | Parameters | Steps | Held-out bits per byte ↓ |
 |---|---:|---:|---:|
 | Bigram, 50,000 stories | 65,536 | 2,500 | 6.948945 |

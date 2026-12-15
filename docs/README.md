@@ -6,6 +6,8 @@ NanoGPT is a small, byte-level GPT for short English story completion. The [acti
 
 Pick an example opening or write your own. The editor reports the UTF-8 byte count. The continuation panel keeps the last submitted opening, result, and probabilities together while you edit. Deploy frontend updates by pushing the reviewed change to `main` in the [private Nano_GPT repository](https://github.com/sumitjadhav1703/Nano_GPT). Streamlit Community Cloud pulls from that branch.
 
+The [next model experiment](model-improvement.md) sets a bounded CUDA budget and defines the quality checks for replacing the release checkpoint.
+
 | Location | Contents |
 |---|---|
 | `nanogpt/` | Model adapter, data preparation, training, comparison, and Streamlit demo |
