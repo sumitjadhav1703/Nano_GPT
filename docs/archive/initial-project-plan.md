@@ -1,9 +1,9 @@
-> Archived record. Names and paths reflect the project at the time. Use [AGENTS.md](../../AGENTS.md) for current instructions.
+> Archived record. The prompt below documents the original project. Use the [agent handoff](../agent-handoff.md) for a current continuation prompt.
 
 # TinyVerse GPT
 ## End-to-end project plan and Codex handoff
 
-**Updated implementation.** The [TinyStories experiment and GPU notebook](tinyverse/README.md) now supersede the Shakespeare-only release path below. Tiny Shakespeare remains the lecture reference. The new experiment compares 5,000 and 50,000 stories with equal training budgets and adds supervised story continuation.
+**Updated implementation.** The [TinyStories experiment and GPU notebook](../README.md#original-tinystories-continuation-experiment) superseded the Shakespeare-only release path below. Tiny Shakespeare remains the lecture reference. The later experiment compared 5,000 and 50,000 stories with equal training budgets and added supervised story continuation.
 
 **Goal.** Train a small character-level GPT from random initialization and deploy a public text-completion demo. A recruiter can type a scene opener, see the model continue it, and inspect how next-character predictions become text. The project demonstrates your understanding of the transformer and your own work on training, evaluation, reproducibility, and deployment.
 
@@ -72,7 +72,7 @@ Start with a **5,000-step budget**, evaluate every 250 steps, and adjust the run
 - **Resume bullet after completion:** “Trained and deployed TinyVerse GPT, a character-level transformer built on Andrej Karpathy’s PyTorch lecture implementation. Built a reproducible cloud training pipeline, benchmarked against a bigram baseline, and deployed an interactive next-character prediction demo.”
 - **Release standard:** Original hashes match. The cloud run is reproducible. The deployed model generates from the saved checkpoint. The repo reports verified metrics and honest limitations, including small context, corpus imitation, and uneven coherence. Use “text completion” in the demo and résumé.
 
-## 4. Copy this into Codex when you start implementation
+## 4. Original starter prompt
 
 > Implement the TinyVerse GPT plan in phases within this workspace. Treat the five supplied tutorial files as read-only. Do not edit, rename, move, import as entry points, or execute gpt.py or bigram.py. Preserve their hashes. Reuse their existing model classes without changing attention, masks, embeddings, layer normalization, loss, initialization, or generation. Keep config, data and checkpoint I/O, and web serving outside the original files. Verify class parity before training. If a compatibility problem genuinely requires changes to model logic, report the issue and stop that change until I approve it.
 >

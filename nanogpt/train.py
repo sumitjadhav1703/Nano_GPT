@@ -3,6 +3,7 @@
 import argparse
 import fcntl
 import hashlib
+import io
 import json
 import math
 import re
@@ -29,14 +30,18 @@ def read_split(folder, name, manifest):
     return [json.loads(row) for row in data.splitlines()]
 
 
+def continuation_parts(story):
+    opening = story[:48].rsplit(" ", 1)[0] or story[:48]
+    return opening, story[len(opening):]
+
+
 def make_batch(stories, rng, device, *, sft=False):
     context = CONFIG["block_size"]
     inputs, targets = [], []
     for _ in range(BATCH):
         story = stories[torch.randint(len(stories), (), generator=rng).item()]
         if sft:
-            opening = story[:48].rsplit(" ", 1)[0] or story[:48]
-            response = story[len(opening):]
+            opening, response = continuation_parts(story)
             prefix = encode(f"Continue: {opening}\nStory:")
             tokens = (prefix + encode(response))[:context + 1]
             x, y = tokens[:-1], tokens[1:]
@@ -156,6 +161,18 @@ def load_best(path):
     return path, torch.load(path, map_location="cpu", weights_only=True)
 
 
+def load_initial(path, parent_manifest):
+    if path.is_dir():
+        path, _ = checkpoint_paths(path)
+    payload = path.read_bytes()
+    checkpoint = torch.load(io.BytesIO(payload), map_location="cpu", weights_only=True)
+    if (checkpoint.get("mode") != "gpt" or checkpoint.get("config") != CONFIG
+            or checkpoint.get("source_sha256") != EXPECTED["gpt.py"][0]
+            or checkpoint.get("data") != parent_manifest):
+        raise ValueError("Initialization requires a GPT checkpoint matching its parent manifest and source")
+    return checkpoint, hashlib.sha256(payload).hexdigest()
+
+
 def test_loss(model, data, manifest, device, sft):
     loss = evaluate(model, read_split(data, "test", manifest), device, SEED + 2, sft=sft)
     if not math.isfinite(loss):
@@ -207,6 +224,14 @@ def main():
     parser.add_argument("--steps", type=int, default=2500)
     parser.add_argument("--eval-every", type=int, default=250)
     parser.add_argument("--init", type=Path)
+    parser.add_argument("--warm-start", type=Path, metavar="GPT_CHECKPOINT",
+                        help="Start a new GPT training stage from weights with a fresh optimizer")
+    parser.add_argument("--parent-manifest", type=Path,
+                        help="Explicit parent corpus manifest for GPT warm starts or SFT across corpora")
+    parser.add_argument("--validation-data", type=Path,
+                        help="Use a separate verified data directory for checkpoint selection")
+    parser.add_argument("--validation-split", type=str,
+                        help="Named split from --validation-data")
     parser.add_argument("--resume", action="store_true")
     parser.add_argument("--final-test", action="store_true",
                         help="Report test loss only after model decisions are frozen")
@@ -215,12 +240,20 @@ def main():
     args = parser.parse_args()
     if args.steps < 1 or args.eval_every < 1:
         parser.error("steps and eval intervals must be positive")
+    if bool(args.validation_data) != bool(args.validation_split):
+        parser.error("--validation-data and --validation-split must be specified together")
+    if args.validation_split and not re.fullmatch(r"dev-[a-z0-9-]+", args.validation_split):
+        parser.error("external validation requires a dev-* split")
+    if args.warm_start and (args.mode != "gpt" or not args.parent_manifest):
+        parser.error("--warm-start requires GPT mode and --parent-manifest")
+    if args.parent_manifest and not (args.warm_start or args.init):
+        parser.error("--parent-manifest requires --warm-start or --init")
     if not torch.cuda.is_available():
         raise SystemExit("CUDA is required. Run this in a Kaggle or Colab GPU notebook.")
     device = torch.device("cuda")
     if args.evaluate_only is not None:
-        if args.resume or args.final_test or args.init:
-            parser.error("--evaluate-only cannot be combined with --resume, --final-test, or --init")
+        if args.resume or args.final_test or args.init or args.warm_start or args.validation_data:
+            parser.error("--evaluate-only cannot be combined with training options")
         evaluate_only(args.evaluate_only, args.data, args.out, device)
         return
 
@@ -241,17 +274,22 @@ def train_run(args, parser, device):
     torch.manual_seed(SEED)
     rng = torch.Generator().manual_seed(SEED)
     manifest = json.loads((args.data / "manifest.json").read_text())
-    model = build_model(CONFIG, device, baseline=baseline)
     signature = {"config": CONFIG, "mode": args.mode, "size": args.size,
                  "batch_size": BATCH, "seed": SEED, "data": manifest,
                  "source_sha256": EXPECTED["bigram.py" if baseline else "gpt.py"][0]}
-    if sft:
-        initial_path, initial = load_best(args.init)
-        if (initial["config"] != CONFIG or initial["mode"] != "gpt"
-                or initial["data"] != manifest):
-            raise ValueError("SFT requires a matching pretrained GPT checkpoint")
-        signature["init_sha256"] = hashlib.sha256(initial_path.read_bytes()).hexdigest()
-        model.load_state_dict(initial["weights"], strict=True)
+    initial = None
+    if sft or args.warm_start:
+        parent_manifest = json.loads(args.parent_manifest.read_text()) if args.parent_manifest else manifest
+        initial, signature["init_sha256"] = load_initial(args.init if sft else args.warm_start,
+                                                        parent_manifest)
+        if args.parent_manifest:
+            signature["init_step"] = initial["step"]
+    validation_data, validation_manifest, validation_split = args.data, manifest, "validation"
+    if args.validation_data:
+        validation_data, validation_split = args.validation_data, args.validation_split
+        validation_manifest = json.loads((validation_data / "manifest.json").read_text())
+        signature["validation"] = {"split": validation_split,
+                                   **validation_manifest["splits"][validation_split]}
     best_path, last_path = checkpoint_paths(args.out)
     start, best_loss, history = 0, math.inf, []
     metrics_path = args.out / "metrics.json"
@@ -262,6 +300,13 @@ def train_run(args, parser, device):
         start, best_loss, history = state["step"], state["best"], state["history"]
         if args.steps < start:
             parser.error("--steps must be at least the completed step count")
+    elif last_path.exists() or best_path.exists():
+        parser.error("Output already exists. Use --resume or a fresh directory")
+
+    train = read_split(args.data, f"train-{args.size}", manifest)
+    validation = read_split(validation_data, validation_split, validation_manifest)
+    model = build_model(CONFIG, device, baseline=baseline)
+    if args.resume:
         if args.steps == start:
             if metrics_path.exists():
                 metrics = json.loads(metrics_path.read_text())
@@ -278,11 +323,9 @@ def train_run(args, parser, device):
                 print(json.dumps({key: value for key, value in metrics.items() if key != "history"}))
             export_checkpoints(args.out)
             return
-    elif last_path.exists() or best_path.exists():
-        parser.error("Output already exists. Use --resume or a fresh directory")
+    elif initial is not None:
+        model.load_state_dict(initial["weights"], strict=True)
 
-    train = read_split(args.data, f"train-{args.size}", manifest)
-    validation = read_split(args.data, "validation", manifest)
     optimizer = torch.optim.AdamW(model.parameters(), lr=1e-4 if sft else 3e-4)
     if args.resume:
         model.load_state_dict(state["weights"], strict=True)
@@ -342,6 +385,7 @@ def finish_run(args, model, best, state, manifest, device):
                "best_step": best["step"], "best_validation_loss": state["best"],
                "completed_steps": state["step"], "history": state["history"],
                **state["session_metrics"]}
+    metrics.update({key: best[key] for key in ("init_sha256", "init_step", "validation") if key in best})
     if args.final_test:
         metrics.update(test_metric(model, args.data, manifest, device, sft))
     model.eval()

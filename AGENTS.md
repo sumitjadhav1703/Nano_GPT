@@ -1,10 +1,10 @@
-# NanoGPT continuation plan
+# NanoGPT project plan
 
-This is the active plan for Codex in this workspace. The [project guide](docs/README.md) has the workspace map and priorities. Earlier plans and run notes are in `docs/archive/`. Start with the existing Kaggle run and continue from verified artifacts. Keep this file current as work completes.
+This is the active plan for agents in this workspace. Start with the [copy-ready agent handoff](docs/agent-handoff.md) and the [prompt-to-story implementation record](docs/prompt-to-story.md). The [project guide](docs/README.md) maps the workspace. Earlier plans and run notes are in `docs/archive/`.
 
 ## Goal and boundaries
 
-Build and deploy a small, educational story-completion GPT trained from random initialization. The public demo should show a real continuation and the next-byte probabilities from the model. Credit Andrej Karpathy for the original decoder implementation. The portfolio contribution is the cloud training pipeline, controlled data-size comparison, post-training experiment, evaluation, and deployment.
+Build and deploy a small GPT that takes a natural-language request and writes a complete English story. The first release targets 100–200 words. A later milestone targets 300–600 words. Keep next-byte probabilities as an internal diagnostic. Credit Andrej Karpathy for the original decoder implementation. Preserve the continuation checkpoints and pipeline as experimental baselines.
 
 - Treat `gpt.py`, `bigram.py`, `input.txt`, `more.txt`, and the root `README.md` as read-only. Preserve their paths and byte hashes. Both Python files start training at import time. Never import or run them directly. Use `nanogpt/model.py`, which verifies the pinned source and loads only the original class definitions. Preserve attention, masks, embeddings, layer normalization, initialization, forward pass, loss implementation and generation in those definitions. Put data, configuration, serialization, serving, and any separate decoding controls in `nanogpt/`. Stop and get Sumit's approval if preserving the original architecture becomes impossible.
 - All optimizer steps, including smoke tests, baseline, supervised adaptation, and any reinforcement learning, must run on a free cloud CUDA GPU. Prefer Kaggle and use free Colab if needed. Never train on the Mac via CPU, MPS, or any other local runtime. Keep the existing CUDA guard. Static checks can run locally. Run load tests and benchmarks in cloud compute.
@@ -35,9 +35,13 @@ Codex loads custom project agents from `.codex/agents/` when available. The curr
 
 [Kaggle version 1 logs and output](https://www.kaggle.com/code/sumit1703/tinyverse-gpt-tinystories-training?scriptVersionId=382784787). This private run completed in 245.2 seconds, used one Tesla T4, and pinned TinyStories to `f54c09fd23315a6f9c86f9dc80f725de7d8f9c64`. The 10-step checkpoint resumed successfully to step 20. The output was recovered locally under `artifacts/kaggle-run-01/tinyverse-run/`. See the [recovery and evaluation record](docs/run-01-evaluation.md) for checksums and current status.
 
-**Release verified on 15 December 2026.** The [public demo](https://nano-gpt-sumitjadhav.streamlit.app/) serves the 3,000-step base GPT from the [private project repository](https://github.com/sumitjadhav1703/Nano_GPT). The reliability smoke, legacy evaluation, decoder trial, and 500-step Colab extension are complete. A signed-out request returned a continuation and matched all five reference probabilities. Defer further training or preference tuning until there is a new objective.
+**Release verified on 15 December 2026.** The [public demo](https://nano-gpt-sumitjadhav.streamlit.app/) serves the 3,000-step base GPT from the [private project repository](https://github.com/sumitjadhav1703/Nano_GPT). A signed-out request returned a continuation and matched all five reference probabilities. Preference tuning remains deferred.
 
-**Current workbench.** GitHub `main` updates the existing public app. Both corrected Kaggle follow-ups finished. The signed-out desktop and mobile workbench checks and run evidence are in the [release record](docs/run-01-evaluation.md). The [next model experiment](docs/model-improvement.md) focuses on coherence and relevance and sets the release gate before training.
+**Current workbench.** GitHub `main` updates the existing public app. Both corrected Kaggle follow-ups finished. The signed-out desktop and mobile workbench checks and run evidence are in the [release record](docs/run-01-evaluation.md).
+
+**Continuation evidence.** The [free Colab T4 extension](docs/model-improvement.md) completed 4,000 steps and reduced fresh held-out loss to 1.671128 bits per byte. In the [open-data experiment](docs/open-data-experiment.md), mixture pretraining stopped at 720,000 updates under the two-segment rule. The supervised adaptation of the 320,000 endpoint reached 1.170742 final held-out bits per byte and 3 of 30 readable continuations, with three severe repetitions. The sampler and matched punctuation-repair trials also missed their development gates. The demo retains the step-3,000 weights.
+
+**Active experiment.** Work is on `codex/prompt-to-story`. The duplicate scan is fixed, and the corpus, 200M-byte pretraining run, and supervised pairs are verified. The development completion review failed, with 0 of 180 outputs readable. The next experiment needs Sumit's decision. The [prompt-to-story record](docs/prompt-to-story.md) has the evidence and release gate.
 
 | Model | Parameters | Steps | Held-out bits per byte ↓ |
 |---|---:|---:|---:|
@@ -45,9 +49,11 @@ Codex loads custom project agents from `.codex/agents/` when available. The curr
 | GPT, 5,000 stories | 890,368 | 2,500 | 1.853217 |
 | GPT, 50,000 stories | 890,368 | 2,500 | 1.846303 |
 
-The two GPT runs used the same architecture, seed, training budget and evaluation positions. The 50,000-story slice contains the 5,000-story slice. Its advantage was small in this single-seed run. The 50,000-story base also completed 400 supervised updates with best answer-only validation loss of 1.042223 nats. That is a different objective from the test scores above. Sample text still contains malformed words and broken sentences. Reinforcement learning and public deployment have not started.
+The two GPT runs used the same architecture, seed, training budget and evaluation positions. The 50,000-story slice contains the 5,000-story slice. Its advantage was small in this single-seed run. The 50,000-story base also completed 400 supervised updates with best answer-only validation loss of 1.042223 nats. That is a different objective from the test scores above. Sample text still contains malformed words and broken sentences. Reinforcement learning remains deferred.
 
-## Priorities before adding features
+## Historical release priorities
+
+This table records the original continuation backlog. Use the active story experiment above for the next implementation step.
 
 | Priority | Current finding | Smallest useful improvement |
 |---|---|---|
@@ -60,7 +66,7 @@ The two GPT runs used the same architecture, seed, training budget and evaluatio
 
 Keep the `nanogpt/` runtime flat while it contains only these few modules. Preserve the cloud GPU guard and the original lecture files. Use a small set of focused checks for the adapter hashes, notebook/source sync, split integrity, checkpoint resume, and inference smoke. Let the main session run the final review and delegate substantive implementation and verification. Defer reinforcement learning until the baseline output and evaluation can show whether it helps.
 
-## Work in order
+## Continuation experiment reference
 
 1. **Recover and verify the run before launching any training.** Open the Kaggle link and verify the run status and saved Output. Inspect `tinyverse-run/data/manifest.json` and the run directories under `tinyverse-run/runs/`. Collect `best.pt`, `metrics.json`, and `sample.txt` for the GPT variants and supervised run. Confirm that `gpt-large/best.pt` and `sft/best.pt` load in a clean cloud environment as CPU weights. Record hashes and confirm model configuration and corpus revision. Preserve `last.pt` privately for resuming. If finalization failed, inspect the failure and check for recoverable artifacts before rerunning. If a rerun is necessary, use `notebooks/NanoGPT-Kaggle.ipynb` on Kaggle or Colab and the same pinned dataset revision.
 2. **Evaluate the existing checkpoints.** Run the following in cloud compute from the project root, replacing the checkpoint paths with the verified output locations if needed.
