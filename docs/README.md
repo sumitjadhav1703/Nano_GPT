@@ -1,8 +1,8 @@
 # NanoGPT
 
-NanoGPT is a small, byte-level GPT. The current demo completes story openings. The [active prompt-to-story milestone](prompt-to-story.md) aims to generate a complete English story from a natural-language request. The five original Karpathy lecture files remain at the root because the adapter and published run depend on their paths and hashes.
+NanoGPT is a small GPT that learns to write children's stories. [Version 2](version-2.md) is in progress: a new 33M-parameter model, trained from scratch, that turns an English request into a complete 100–200 word story. [Version 1](version-1.md) is finished. It records what was built, what failed and the lessons. The [story quality research](story-quality-research.md) connects the two.
 
-Resume development on `codex/prompt-to-story` with the [copy-ready agent handoff](agent-handoff.md). The fresh corpus, 200M-byte pretraining run, and supervised pairs are verified. The development completion review failed, so the supervised pilot is on hold. The [run record](prompt-to-story.md#run-record) has the evidence. The [story quality research](story-quality-research.md) ranks the likely causes and the proposed fixes.
+The public demo still runs version 1, a small byte-level model that continues a story opening. The rest of this page describes version 1. The five original Karpathy lecture files remain at the root because version 1 depends on their paths and hashes.
 
 [Open the public NanoGPT demo](https://nano-gpt-sumitjadhav.streamlit.app/) to generate a continuation and inspect the model's next-byte probabilities.
 

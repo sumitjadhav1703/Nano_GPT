@@ -1,0 +1,97 @@
+# Version 2: a modern story model, trained from scratch
+
+Version 2 takes an English request and writes a complete 100–200 word story. It replaces the version 1 model, tokenizer, data and training recipe. [Version 1](version-1.md) explains why. The [story quality research](story-quality-research.md) has the evidence behind the change of direction.
+
+## Task list
+
+| Step | State |
+|---|---|
+| 1. Document version 1 | Done |
+| 2. Write `storygpt/`: model, trainer, generation, tokenizer, requests, data | In progress |
+| 3. Hard tests | Not started |
+| 4. Plant bugs to prove the tests catch them | Not started |
+| 5. Build and verify the data on Kaggle CPU | Not started |
+| 6. Rehearse on two T4s: cloud tests, speed, kill and resume, learning rate | Not started |
+| 7. One 8.5-hour training run | Not started |
+| 8. Blind review on the 60 development requests | Not started |
+
+The long run starts only after steps 3 to 6 pass. Merging to `main`, changing the public demo, opening the 120 sealed requests and starting a second long run each need Sumit's approval.
+
+## Decisions
+
+| Choice | Decision | Evidence |
+|---|---|---|
+| Size | 33,238,784 parameters: width 512, 10 layers, 8 heads, SwiGLU hidden 1,344, context 512 | Published coherence is 75.0 at 5M, 77.0 at 11M, 85.5 at 30M and 85.7 at 35M ([SimpleStories](https://huggingface.co/SimpleStories/SimpleStories-1.25M)) |
+| Design | Pre-norm RMSNorm, RoPE, SwiGLU, QK-norm, tied embeddings, no bias, no dropout | The Qwen3 design, which gives an official implementation to test against |
+| Attention | `scaled_dot_product_attention(is_causal=True)` | PyTorch's FlashAttention kernel needs compute capability 8.0 and a T4 has 7.5, so PyTorch uses its memory-efficient kernel. This changes speed, not quality |
+| Tokenizer | Cased byte-level BPE with 4,096 entries | All 256 bytes are in the vocabulary, so every input can be encoded |
+| Optimizer | AdamW, betas 0.9 and 0.95, weight decay 0.1 on matrices, clip 1.0, warmup then cosine decay | A 42M model used this recipe on one free T4 ([report](https://github.com/priyanshusharan-cmd/babygpt/blob/HEAD/reports/babygpt_42m.md)). Our rehearsal picks the peak rate |
+| Data | TinyStories V2 (GPT-4 only) with summaries, plus about 15% SimpleStories | The older TinyStories file mixes in GPT-3.5 stories that its card calls lesser quality |
+
+Skipped: Muon, multi-token prediction, grouped-query attention and value embeddings. None has solid evidence of a gain at this size and training length.
+
+## Contracts
+
+### Tokens and rows
+
+| ID | Token |
+|---:|---|
+| 0 | `<\|pad\|>` |
+| 1 | `<\|request\|>` |
+| 2 | `<\|story\|>` |
+| 3 | `<\|end\|>` |
+
+- With a request, a document is `1 request 2 story 3`. Without one, it is `2 story 3`.
+- The user's text is always encoded as plain text. It can never produce IDs 0 to 3.
+- A row holds 513 `uint16` tokens. Whole documents are packed into it and the tail is filled with 0. A document is never split.
+- Inputs are `row[:-1]` and targets are `row[1:]`. Targets equal to 0 are ignored. Every other target counts, including request tokens.
+
+### Data folder
+
+```text
+manifest.json          schema "storygpt-data-v1", sources, revisions, counts, SHA-256 of every file
+tokenizer.json         Hugging Face tokenizers format
+train-0.bin ...        one file per pass, each with new requests, names and order
+val-tiny.bin           packed validation rows per source
+val-simple.bin
+val-tiny.jsonl         request, story and claims for each validation document
+val-simple.jsonl
+```
+
+`manifest["files"][name]` has `sha256`, and for `.bin` files also `rows`, `target_tokens` and `text_bytes`. The trainer checks every hash before the first step.
+
+### Python interfaces
+
+```python
+# storygpt/model.py
+Config(vocab_size=4096, context=512, width=512, layers=10, heads=8, hidden=1344,
+       rope_theta=10000.0, norm_eps=1e-6)            # frozen dataclass
+StoryGPT(config).forward(tokens, cache=None)         # logits, shape (batch, length, vocab)
+summed_loss(model, rows)                             # (sum of cross entropy, number of targets)
+
+# storygpt/tokenizer.py
+PAD, REQUEST, STORY, END = 0, 1, 2, 3
+train_tokenizer(texts, vocab_size=4096); StoryTokenizer.load(path); .save(path)
+.encode(text) -> list[int]; .decode(ids) -> str
+.document(story, request=None) -> list[int]; .prompt(request=None) -> list[int]
+
+# storygpt/requests.py
+build_example(story, rng, summary=None, held_out=False) -> Example(request, story, claims)
+swap_name(text, old, new) -> str
+
+# storygpt/generate.py
+Sampler(temperature=0.8, top_p=0.95)
+generate(model, tokenizer, request, sampler, seed, samples=1, max_new_tokens=400) -> list[Generation]
+Generation(text, tokens, stop_reason)                # stop_reason is "end" or "length"
+```
+
+## Rules
+
+- Optimizer steps run only on free cloud CUDA GPUs, including in tests. Gradient-only checks may run on the Mac.
+- The trainer exits before doing anything when CUDA is missing.
+- Version 1 code, weights and the five lecture files stay as they are.
+- Data, weights, sealed requests, the embargo and answer keys stay private under `artifacts/`.
+
+## Run record
+
+Nothing has been trained yet.

@@ -1,0 +1,7 @@
+# Local tests. Versions match the Kaggle image where the training runs.
+torch==2.11.0
+tokenizers==0.23.3
+transformers
+pyarrow
+hypothesis
+streamlit==1.58.0
