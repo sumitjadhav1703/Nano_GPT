@@ -14,23 +14,22 @@ Keep the sealed requests closed. Ask Sumit before merging to main, changing the
 public demo, opening the sealed requests or starting a second long run.
 ```
 
-## Resume point, 20 December 2026
+## Resume point, 21 December 2026
 
-Everything is committed and pushed to `v2-story-gpt`. The long run has **not** started. Two private Kaggle jobs were left going. They need no computer and end on their own within two hours of starting.
+The one approved long run, `sumit1703/storygpt-v2-long`, started at about 00:45 IST on 21 December. It needs no computer. At the rehearsal speed it ends at about 09:00 to 09:30 IST. Kaggle stops it after 11 hours at the latest. **Never push this job again.** A second long run needs Sumit's approval.
 
-| Job | State when paused | Question it answers |
-|---|---|---|
-| `sumit1703/storygpt-v2-rates` | Running | Is a peak learning rate of 1e-3 or 2e-3 better? |
-| `sumit1703/storygpt-v2-planted` | Queued | Do the GPU tests catch 8 planted bugs? |
+At step 140 the training loss was 3.34, with no skipped steps and about 98,000 tokens per second. The rehearsal, with a lower rate, was still at 3.65 at step 160.
 
 Continue in this order:
 
-1. Check both with `kaggle kernels status`. Download each result with `kaggle kernels output <job> -p artifacts/storygpt-v2/<rates-1 or planted-1>/output`. Do not push either job again.
-2. **Planted bugs:** read `receipt.json`. `ddp_bypassed` must be caught, because only the GPU tests can see it. Close any gap with a new GPU test before the long run. `plain_exit_on_error` and `device_not_selected` were predicted as unsure.
-3. **Learning rate:** compare `final_validation.mean_loss` in `lr1e-3/metrics.json` and `lr2e-3/metrics.json`. If 2e-3 wins clearly, test 3e-3 too, because the winner is at the edge. If the two are nearly equal, take 1e-3, the safer choice for a long run.
-4. **Long run:** put the rate into `artifacts/storygpt-v2/long-1/job.json`, which is otherwise ready. Run `python3 cloud/render.py artifacts/storygpt-v2/long-1`, then `kaggle kernels push -p artifacts/storygpt-v2/long-1 -t 39600`. The plan Sumit approved covers this one run. At the measured 99,500 tokens per second, 47,300 steps make all five data passes in about 8 hours. Check the GPU quota first: the run needs about 9 hours.
-5. Watch the first 30 minutes of its log. The rehearsal had a training loss near 2.65 at step 300 with a peak of 1e-3. Stop the run if it is clearly worse.
-6. **Review:** `cloud/write_stories.py` picks the sampler and writes the development stories. It has never been run, so test it before use.
+1. `kaggle kernels status sumit1703/storygpt-v2-long`. If it still runs, read the log with `kaggle kernels logs -f` and wait.
+2. When it is complete, download it with `kaggle kernels output sumit1703/storygpt-v2-long -p artifacts/storygpt-v2/long-1/output`. Check every file against `receipt.json`. Expect `stop_reason` `completed` at step 47,300. Look at the validation history for a late rise.
+3. If it failed or stopped early, find the cause first. The last two checkpoints allow a resume: `cloud/train.py` takes `"resume": true` with the old job as a kernel source. A resume that finishes the same schedule is part of the same run, but tell Sumit and check the GPU quota first.
+4. Choose the sampler and write the development stories with `cloud/write_stories.py`. It passed a local test with a pilot model. Use `model-best.pt`, samplers such as 0.6, 0.7, 0.8 and 1.0 with top-p 0.95, at least 200 selection requests, and 8 attempts. The request file is `artifacts/nanogpt-story-v1/prompts-dev.json`, SHA-256 `419b146aa9d01b2d8c3a835cd8e7b7b28cff760f97a0a4e3e8643a0bc2e8bfbd`.
+5. Blind review: `storygpt/review.py` has `export_blind` and `score`. Mix in real validation stories as controls. Two separate reviewers score before anyone opens `key.json`. Report the single-attempt rate beside the rate with retries.
+6. Decide from the result on 60: 52 or more, repeat on 60 fresh requests and then ask about the sealed 120. 30 to 51, the milestone is met, so propose a demo update. Below 30, find the main failure type first.
+
+The run uses a peak rate of 2e-3. The evidence for every earlier step is in [version-2.md](version-2.md).
 
 ## Where private evidence lives
 
