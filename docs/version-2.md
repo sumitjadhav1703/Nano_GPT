@@ -111,6 +111,33 @@ A tester who wrote none of the code added 18 tests. Each one failed on a deliber
 | Curly quotes and accents reached the model unchanged | The model never saw those tokens in training | `generate` cleans requests the same way as the training data |
 | The request reader turned "no less than 150" and "do not use" around | Retries would reject good stories | Rewritten reader. It wrongly rejects 3 of 52,484 true training pairs, plus 6 stories that really are repetitive |
 
+### Planted bugs, 20 December 2026
+
+A third agent planted bugs one at a time without looking at the tests first.
+
+| Planted by hand | Planted | Caught by the earlier tests | Caught now |
+|---|---:|---:|---:|
+| Critical | 70 | 55 | 70 |
+| Normal | 36 | 29 | 36 |
+
+The weak places were the weight update, the cloud scripts and parts of the data build. `tests/test_v2_planted.py` closes them with 32 tests. Automatic mutation of six files caught 341 of 484 sampled changes before and 400 after. The agent read the 143 survivors: about 83 change nothing that matters, and 59 of the 60 real gaps are now closed. The last one miscounts a statistic.
+
+Four more small bugs were noticed. Three are fixed: "1,000 words" read as "000 words", an acute accent used as an apostrophe, and missing time limits in the rehearsal. One stays: a story that starts "There was a dog. His name was Rex." loses the description in its request, which stays true.
+
+### Rehearsal 1, 20 December 2026
+
+Job [`storygpt-v2-rehearsal`](https://www.kaggle.com/code/sumit1703/storygpt-v2-rehearsal), two T4s, 1,715 seconds, real data and the real model.
+
+| Measurement | Result |
+|---|---:|
+| GPU tests | 10 of 10 passed |
+| Speed, 64 rows per forward pass | 99,509 target tokens per second |
+| Speed, 32 rows per forward pass | 99,338 target tokens per second |
+| Peak memory, 64 rows | 9.0 GB of 15 GB |
+| Highest temperature | 83 °C |
+
+The kill drill stopped a run at step 250 and resumed it from step 237. It missed its first limit of 0.02 with a loss gap of 0.0207. That gap came at steps 51 to 100, before the kill: two equal runs on a T4 drift apart by rounding. After the resume the largest gap was 0.0139. The drill now compares the two, and the GPU tests prove exact resume in deterministic mode.
+
 ### Data build 1, 20 December 2026
 
 Job [`storygpt-v2-data`](https://www.kaggle.com/code/sumit1703/storygpt-v2-data), CPU, 3.3 hours. All 11 downloaded files match the receipt.

@@ -76,6 +76,7 @@ def fold_accents(text):
 
 
 def _length(request):
+    request = re.sub(r"(?<=\d),(?=\d{3}\b)", "", request)
     if match := _RANGE.search(request):
         return sorted(map(int, match.groups()))
     for kind, pattern in _LENGTHS:

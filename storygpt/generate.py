@@ -55,7 +55,7 @@ def generate(model, tokenizer, request, sampler, seed, samples=1, max_new_tokens
     if samples < 1 or max_new_tokens < 1:
         raise ValueError("samples and max_new_tokens must be at least 1")
     # The same plain text as in training. An empty request becomes "no request", which training also has.
-    prompt = tokenizer.prompt(plain_text(fold_accents(request or "")) or None)
+    prompt = tokenizer.prompt(fold_accents(plain_text(request or "")).strip() or None)
     request_tokens = max(len(prompt) - 2, 0)
     if request_tokens > MAX_REQUEST_TOKENS:
         raise ValueError(f"The request has {request_tokens} tokens. The limit is {MAX_REQUEST_TOKENS}")

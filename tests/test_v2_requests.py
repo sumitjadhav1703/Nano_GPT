@@ -230,10 +230,11 @@ class SwapInStoriesTests(unittest.TestCase):
             self.assertTrue(all(example.story == story for example in examples), reason)
 
     def test_a_new_name_is_never_already_there(self):
-        others = " ".join(f"{name} waved." for name in sorted(MALE - {"Tim", "Zeke"}))
+        others = " ".join(f"{name} waved." for name in sorted(MALE - {"Zeke"}) if not name.startswith("Tim"))
         story = make_story() + "\n\n" + others
         _, names = self.names(story, count=40)
-        self.assertLessEqual(set(names), {"Tim", "Zeke"})
+        self.assertLessEqual(set(names), {"Tim", "Timmy", "Timothy", "Zeke"})
+        self.assertGreater(len(set(names)), 1, "No name was swapped, so this proved nothing")
 
 
 class RequestTests(unittest.TestCase):

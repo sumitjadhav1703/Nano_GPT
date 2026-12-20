@@ -42,7 +42,6 @@ SOURCES = {
 ROW = 513
 WINDOW = 4_096
 BATCH = 1_000
-TARGETS = (8, 16, 32, 64)
 NAMES = FEMALE | MALE | UNISEX
 
 _THE_END = re.compile(r"(?:\n+|(?<=[.!?\"'])\s+)the end[.!]*\Z", re.I)

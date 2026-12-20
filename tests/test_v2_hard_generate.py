@@ -54,7 +54,7 @@ class GenerateTests(unittest.TestCase):
     def test_typographic_marks_reach_the_model_as_the_plain_marks_it_was_trained_on(self):
         # Training text is plain ASCII, so the tokens of a curly quote never get a gradient. Phones type them by default.
         plain = "Write a story about a dragon's \"silver key\" - it's lost..."
-        for typed in (plain.replace("'", "’"), "Write a story about a dragon’s “silver key” — it’s lost…", f"  {plain}\n"):
+        for typed in (plain.replace("'", "’"), "Write a story about a dragon’s “silver key” — it’s lost…", f"  {plain}\n", plain.replace("'", "´")):
             with self.subTest(typed):
                 self.assertEqual(self.prompt_seen_by_the_model(typed), self.prompt_seen_by_the_model(plain))
 

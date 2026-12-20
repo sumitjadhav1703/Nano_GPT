@@ -54,7 +54,7 @@ class RequestParsing(unittest.TestCase):
             "maximum 150 words": (75, 150), "150 words or less": (75, 150), "no longer than 150 words": (75, 150),
             "It should not be more than 180 words.": (90, 180), "Don’t go over 150 words.": (75, 150),
             "never over 150 words": (75, 150), "no less than 150 words": (150, 300), "a minimum of 120 words": (120, 240),
-            "from 100 words to 150 words": (100, 150), "just under 200 words": (100, 200), "5 sentences": (100, 200),
+            "from 100 words to 150 words": (100, 150), "just under 200 words": (100, 200), "5 sentences": (100, 200), "a story of 1,000 words": (850, 1150),
         }
         for request, expected in length.items():
             parsed = constraints_from_request(request)
