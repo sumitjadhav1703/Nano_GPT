@@ -9,10 +9,10 @@ Version 2 takes an English request and writes a complete 100–200 word story. I
 | 1. Document version 1 | Done |
 | 2. Write `storygpt/`: model, trainer, generation, tokenizer, requests, data | Done |
 | 3. Hard tests | Done |
-| 4. Plant bugs to prove the tests catch them | Local part done. GPU part `storygpt-v2-planted` is queued |
-| 5. Build and verify the data on Kaggle CPU | First build verified. It is final unless a data bug turns up |
-| 6. Rehearse on two T4s: cloud tests, speed, kill and resume, learning rate | All passed except the learning rate, `storygpt-v2-rates`, which is running |
-| 7. One 8.5-hour training run | Not started |
+| 4. Plant bugs to prove the tests catch them | Done |
+| 5. Build and verify the data on Kaggle CPU | Done |
+| 6. Rehearse on two T4s: cloud tests, speed, kill and resume, learning rate | Done |
+| 7. One 8.5-hour training run | Started 21 December 2026 as `storygpt-v2-long` |
 | 8. Blind review on the 60 development requests | Not started |
 
 The long run starts only after steps 3 to 6 pass. Merging to `main`, changing the public demo, opening the 120 sealed requests and starting a second long run each need Sumit's approval.
@@ -137,6 +137,23 @@ Job [`storygpt-v2-rehearsal`](https://www.kaggle.com/code/sumit1703/storygpt-v2-
 | Highest temperature | 83 °C |
 
 The kill drill stopped a run at step 250 and resumed it from step 237. It missed its first limit of 0.02 with a loss gap of 0.0207. That gap came at steps 51 to 100, before the kill: two equal runs on a T4 drift apart by rounding. After the resume the largest gap was 0.0139. The drill now compares the two, and the GPU tests prove exact resume in deterministic mode.
+
+### Planted bugs on the GPU, 20 December 2026
+
+Job [`storygpt-v2-planted`](https://www.kaggle.com/code/sumit1703/storygpt-v2-planted) ran the GPU tests against 8 planted bugs. Seven were caught, including training without gradient exchange between the GPUs. The eighth replaces the hard exit after an error with a normal one. The tests show that both ranks still stop with an error, so it does no harm here.
+
+### Learning rate, 20 and 21 December 2026
+
+Jobs [`storygpt-v2-rates`](https://www.kaggle.com/code/sumit1703/storygpt-v2-rates) and [`storygpt-v2-rates-2`](https://www.kaggle.com/code/sumit1703/storygpt-v2-rates-2). One run per rate, one T4 each, 2,000 steps with the full cosine schedule, 120 million target tokens. Only the peak rate differs.
+
+| Peak rate | Mean validation loss | TinyStories | SimpleStories |
+|---:|---:|---:|---:|
+| 1e-3 | 1.6700 | 1.3263 | 2.0137 |
+| 2e-3 | 1.6361 | 1.2979 | 1.9742 |
+| 3e-3 | 1.6279 | 1.2898 | 1.9659 |
+| 4e-3 | 1.6275 | 1.2917 | 1.9633 |
+
+Two equal runs differed by about 0.002. The long run uses **2e-3**. Higher rates gain only 0.008 here, and longer schedules usually favour a lower peak. That last point is general experience, not something these short runs measured.
 
 ### Data build 1, 20 December 2026
 
