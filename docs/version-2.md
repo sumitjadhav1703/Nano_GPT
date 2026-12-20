@@ -7,10 +7,10 @@ Version 2 takes an English request and writes a complete 100–200 word story. I
 | Step | State |
 |---|---|
 | 1. Document version 1 | Done |
-| 2. Write `storygpt/`: model, trainer, generation, tokenizer, requests, data | In progress |
-| 3. Hard tests | Not started |
+| 2. Write `storygpt/`: model, trainer, generation, tokenizer, requests, data | Done |
+| 3. Hard tests | In progress |
 | 4. Plant bugs to prove the tests catch them | Not started |
-| 5. Build and verify the data on Kaggle CPU | Not started |
+| 5. Build and verify the data on Kaggle CPU | First build verified. It is final unless a data bug turns up |
 | 6. Rehearse on two T4s: cloud tests, speed, kill and resume, learning rate | Not started |
 | 7. One 8.5-hour training run | Not started |
 | 8. Blind review on the 60 development requests | Not started |
@@ -94,4 +94,27 @@ Generation(text, tokens, stop_reason)                # stop_reason is "end" or "
 
 ## Run record
 
-Nothing has been trained yet.
+No long run has started.
+
+### GPU tests 1, 20 December 2026
+
+Job [`storygpt-v2-gpu-tests`](https://www.kaggle.com/code/sumit1703/storygpt-v2-gpu-tests), two T4s, 406 seconds. All 10 tests passed: learning one batch, fp16 overflow recovery, fp16 and compiled agreement with fp32, two GPUs against one, stop and resume, kill during a checkpoint write, a damaged checkpoint, the wall clock, SIGTERM, and an abort that ends both ranks.
+
+### Data build 1, 20 December 2026
+
+Job [`storygpt-v2-data`](https://www.kaggle.com/code/sumit1703/storygpt-v2-data), CPU, 3.3 hours. All 11 downloaded files match the receipt.
+
+| Item | Value |
+|---|---:|
+| TinyStories V2 stories kept | 2,278,498 of 2,717,493 |
+| SimpleStories kept | 370,000 |
+| Documents in each of 5 passes | 2,648,498 |
+| Training target tokens, all passes | 2,836,582,576 |
+| Training rows, all passes | 6,057,890 |
+| Padding | 8.5% |
+| Validation stories | 2,000 per source |
+
+Most rejected stories were outside 100–200 words. Requests split as 20.0% none, 34.6% plot, 20.3% character, 9.8% words and 15.3% combined. Half state a length.
+
+- **Leaks:** a separate check compared 12-token runs of the validation stories with the whole first training file. Planted copies score 1.0. The highest validation story scores 0.60 and the median is 0.14 for TinyStories and 0.01 for SimpleStories.
+- **Reading:** the primary agent read 100 random pairs, 45 of them in full. No request was plainly false. One was weak: it called a secondary character the star.
