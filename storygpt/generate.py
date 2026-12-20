@@ -8,7 +8,9 @@ from pathlib import Path
 
 import torch
 
+from .checks import fold_accents
 from .model import Config, StoryGPT
+from .requests import plain_text
 from .tokenizer import END, PAD, REQUEST, STORY
 
 FORMAT = "storygpt-v1"
@@ -52,8 +54,9 @@ def next_tokens(logits, sampler, generator):
 def generate(model, tokenizer, request, sampler, seed, samples=1, max_new_tokens=400):
     if samples < 1 or max_new_tokens < 1:
         raise ValueError("samples and max_new_tokens must be at least 1")
-    prompt = tokenizer.prompt(request)
-    request_tokens = len(prompt) - 2
+    # The same plain text as in training. An empty request becomes "no request", which training also has.
+    prompt = tokenizer.prompt(plain_text(fold_accents(request or "")) or None)
+    request_tokens = max(len(prompt) - 2, 0)
     if request_tokens > MAX_REQUEST_TOKENS:
         raise ValueError(f"The request has {request_tokens} tokens. The limit is {MAX_REQUEST_TOKENS}")
     limit = min(max_new_tokens, model.config.context - len(prompt))

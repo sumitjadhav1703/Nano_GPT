@@ -8,8 +8,8 @@ Version 2 takes an English request and writes a complete 100–200 word story. I
 |---|---|
 | 1. Document version 1 | Done |
 | 2. Write `storygpt/`: model, trainer, generation, tokenizer, requests, data | Done |
-| 3. Hard tests | In progress |
-| 4. Plant bugs to prove the tests catch them | Not started |
+| 3. Hard tests | Done |
+| 4. Plant bugs to prove the tests catch them | In progress |
 | 5. Build and verify the data on Kaggle CPU | First build verified. It is final unless a data bug turns up |
 | 6. Rehearse on two T4s: cloud tests, speed, kill and resume, learning rate | Not started |
 | 7. One 8.5-hour training run | Not started |
@@ -99,6 +99,17 @@ No long run has started.
 ### GPU tests 1, 20 December 2026
 
 Job [`storygpt-v2-gpu-tests`](https://www.kaggle.com/code/sumit1703/storygpt-v2-gpu-tests), two T4s, 406 seconds. All 10 tests passed: learning one batch, fp16 overflow recovery, fp16 and compiled agreement with fp32, two GPUs against one, stop and resume, kill during a checkpoint write, a damaged checkpoint, the wall clock, SIGTERM, and an abort that ends both ranks.
+
+### Independent hard testing, 20 December 2026
+
+A tester who wrote none of the code added 18 tests. Each one failed on a deliberately broken version first. The tester decoded 7,945,494 packed documents and judged 650,537 requests with a separate checker: no false length, paragraph count, quoted word or exact count. Four bugs were found and fixed:
+
+| Bug | Effect | Fix |
+|---|---|---|
+| A stuck GPU monitor raised an error | A finished run could lose its receipt and output | Kill the monitor and go on |
+| No time limit around the trainer | A hang would run until Kaggle's timeout | Every arm needs `wall-seconds`, and a stuck arm is stopped and killed |
+| Curly quotes and accents reached the model unchanged | The model never saw those tokens in training | `generate` cleans requests the same way as the training data |
+| The request reader turned "no less than 150" and "do not use" around | Retries would reject good stories | Rewritten reader. It wrongly rejects 3 of 52,484 true training pairs, plus 6 stories that really are repetitive |
 
 ### Data build 1, 20 December 2026
 

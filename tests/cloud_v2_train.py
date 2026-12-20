@@ -66,6 +66,9 @@ def fit(model, batches, steps, target=0.0):
     return loss
 
 
+ONE_RANK_IS_KILLED = ONE_RANK_FAILS.replace('raise OSError("planted failure")', "os.kill(os.getpid(), 9)")
+
+
 class StepTests(unittest.TestCase):
     def test_overfits_one_batch(self):
         self.assertLess(fit(small_model(), random_rows(4).split(2), 2000, target=0.05), 0.05)
@@ -272,7 +275,8 @@ class RunTests(unittest.TestCase):
                     self.assertAlmostEqual(value / expected, 1, delta=tolerance, msg=f"{name}, entry {step}")
 
     def test_an_abort_ends_every_rank(self):
-        for name, patch, message in (("overflow", OVERFLOW, "overflowed"), ("one rank", ONE_RANK_FAILS, "planted failure")):
+        for name, patch, message in (("overflow", OVERFLOW, "overflowed"), ("one rank", ONE_RANK_FAILS, "planted failure"),
+                                     ("killed rank", ONE_RANK_IS_KILLED, "SIGKILL")):
             with self.subTest(name):
                 began = time.monotonic()
                 log = self.run_training(self.root / name, 2, [*SMALL, "--total-steps", "40"], patch=patch, succeeds=False)

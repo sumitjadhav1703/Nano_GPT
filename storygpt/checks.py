@@ -5,16 +5,38 @@ import unicodedata
 
 WORD = re.compile(r"[^\W_]+(?:['’-][^\W_]+)*")
 NUMBERS = {name: value for value, name in enumerate(
-    "one two three four five six seven eight nine ten".split(), 1)}
+    "one two three four five six seven eight nine ten".split(), 1)} | {"a single": 1}
 COUNTS = {"once": 1, "twice": 2, "thrice": 3}
 _AMOUNT = rf"\d+|{'|'.join(NUMBERS)}"
-_QUOTED = re.compile(r"""["“]([^"“”\n]+)["”]|(?<!\w)['‘]([^'‘’\n]+(?:['’]\w[^'‘’\n]*)*)['’](?!\w)""")
-_EXACT = re.compile(rf"\bexactly\s+(once|twice|thrice|(?:{_AMOUNT})\s+times?)\b", re.I)
-_PARAGRAPHS = re.compile(rf"\b({_AMOUNT})[\s-]+(?:short\s+)?paragraphs?\b", re.I)
-_NAMED = re.compile(r"\b(?:named|called)\s+([A-Z][a-z]+)\b")
-_RANGE = re.compile(r"\b(\d{2,4})\s*(?:-|–|—|to|and)\s*(\d{2,4})[\s-]+words?\b", re.I)
-_LIMIT = re.compile(r"\b(under|below|fewer than|less than|at most|up to|no more than|over|more than|at least|"
-                    r"about|around|roughly|approximately)\s+(\d{2,4})[\s-]+words?\b", re.I)
+_TIMES = rf"once|twice|thrice|(?:{_AMOUNT})\s+times?"
+_N = r"(\d{2,4})"
+_RANGE = re.compile(rf"\b{_N}(?:\s+words?)?\s*(?:-|to|and)\s*{_N}[\s-]+words?\b", re.I)
+# Negated forms come first, because "no less than 150" also contains "less than 150".
+_LENGTHS = [(kind, re.compile(pattern, re.I)) for kind, pattern in (
+    ("min", rf"\b(?:no|not)\s+(?:be\s+)?(?:less|fewer|shorter)\s+than\s+{_N}[\s-]+words?\b"),
+    ("max", rf"\b(?:no|not)\s+(?:be\s+)?(?:more|longer|greater)\s+than\s+{_N}[\s-]+words?\b"),
+    ("max", rf"(?:\b(?:not|never)|n't)\s+(?:go\s+|be\s+)?(?:over|above|beyond|exceed|past)\s+{_N}[\s-]+words?\b"),
+    ("min", rf"(?:\b(?:not|never)|n't)\s+(?:go\s+|be\s+)?(?:under|below)\s+{_N}[\s-]+words?\b"),
+    ("max", rf"\b{_N}\s+words?\s+(?:max|maximum|or\s+less|or\s+fewer|at\s+most|tops)\b"),
+    ("min", rf"\b{_N}\s+words?\s+(?:min|minimum|or\s+more|at\s+least)\b"),
+    ("max", rf"\b(?:under|below|fewer\s+than|less\s+than|shorter\s+than|at\s+most|up\s+to|within|max(?:imum)?(?:\s+of)?)"
+            rf"\s+{_N}[\s-]+words?\b"),
+    ("min", rf"\b(?:over|more\s+than|longer\s+than|at\s+least|min(?:imum)?(?:\s+of)?)\s+{_N}[\s-]+words?\b"),
+    ("near", rf"\b{_N}[\s-]+words?\b"),
+)]
+# A single-quoted term is short, so that the apostrophes of "'Twas the boys' turn" do not pair up.
+_QUOTED = re.compile(r"""["“]([^"“”\n]+)["”]|(?<!\w)['‘]([^\W_][^\s'‘’]*(?:['’]\w+)?(?: [^\s'‘’]+(?:['’]\w+)?){0,3})['’](?!\w)""")
+_WORD_LIST = re.compile(r"\b(?:the\s+words\s+|words\s+to\s+use:\s*)([a-z][a-z'-]*(?:, [a-z][a-z'-]*)*(?:,? and [a-z][a-z'-]*)?)", re.I)
+_ONE_WORD = re.compile(r"\bthe\s+word\s+([a-z][a-z'-]+)\b", re.I)
+_NOT_A_TERM = frozenset("count limit length of in is are should must that which and or for to a an the it".split())
+_NOT_TEXT = re.compile(r"(?:\b(?:said|says|asked|asks|told me|titled?|title is|(?:story|tale) (?:called|named))[,:]?\s*)\Z", re.I)
+_FORBIDDEN = re.compile(r"\b(?:do not|don't|never|not|avoid|avoiding|without|leave out)\b(?!\s+(?:forget|worry|skip|leave|more|less|longer|shorter|fewer|over|under|exceed|be|go)\b)", re.I)
+_EXACT = re.compile(rf"\bexactly\s+({_TIMES})\b(?!\s+(?:as|more)\b)(\s+each)?", re.I)
+_REPEATED = re.compile(rf"\s+({_TIMES})\b()", re.I)
+_PARAGRAPHS = re.compile(rf"(?<![\w-])({_AMOUNT})[\s-]+(?:short\s+)?paragraphs?\b", re.I)
+_LOOSE = re.compile(r"(?:\b(?:at least|at most|up to|about|around|or|to|than|under|over|first|last|next)\s+|\d\s*[-–]\s*)\Z", re.I)
+_NAME = r"((?!The\b|An?\b|My\b)[A-Z]\w+(?:-\w+)*)"
+_NAMED = re.compile(rf"\b(?:named|called|name is|name's|names are)\s+{_NAME}(?:,? and {_NAME})?")
 
 
 def identity(text):
@@ -36,7 +58,8 @@ def check_story(story, constraints):
         "word_count": words, "paragraph_count": paragraphs, "term_counts": counts,
         "word_budget_met": constraints["word_min"] <= words <= constraints["word_max"],
         "paragraph_count_met": constraints.get("paragraph_count", paragraphs) == paragraphs,
-        "terms_met": all(count == exact[term] if term in exact else count > 0 for term, count in counts.items()),
+        "terms_met": all(count == exact[term] if term in exact else count > 0 for term, count in counts.items())
+                     and not any(count_term(term, normalized) for term in constraints.get("forbidden_terms", ())),
     }
     result["passed"] = result["word_budget_met"] and result["paragraph_count_met"] and result["terms_met"]
     return result
@@ -47,34 +70,68 @@ def _amount(text):
     return NUMBERS.get(text) or int(text)
 
 
-def constraints_from_request(request):
-    """Read the requirements a program can verify from the user's own words. The app has nothing else."""
-    low, high = 100, 200
-    if match := _RANGE.search(request):
-        low, high = sorted(map(int, match.groups()))
-    elif match := _LIMIT.search(request):
-        kind, amount = match[1].lower(), int(match[2])
-        if kind in ("over", "more than", "at least"):
-            low, high = amount, max(high, 2 * amount)
-        elif kind in ("about", "around", "roughly", "approximately"):
-            low, high = round(0.85 * amount), round(1.15 * amount)
-        else:
-            low, high = min(low, amount // 2), amount
+def fold_accents(text):
+    """Training text is plain ASCII, so an accented letter would reach the model as tokens it never learned."""
+    return "".join(char for char in unicodedata.normalize("NFKD", text) if not unicodedata.combining(char))
 
-    found = [(match.end(), (match[1] or match[2]).strip(" ,.!?;:")) for match in _QUOTED.finditer(request)]
-    terms = [(end, term) for end, term in found if term]
-    result = {"word_min": low, "word_max": high, "exact_term_counts": {},
-              "required_terms": [term for _, term in terms]}
+
+def _length(request):
+    if match := _RANGE.search(request):
+        return sorted(map(int, match.groups()))
+    for kind, pattern in _LENGTHS:
+        if match := pattern.search(request):
+            amount = int(match[1])
+            if kind == "min":
+                return amount, max(200, 2 * amount)
+            if kind == "max":
+                return min(100, amount // 2), amount
+            return round(0.85 * amount), round(1.15 * amount)
+    return 100, 200
+
+
+def constraints_from_request(request):
+    """Read the requirements a program can verify from the user's own words. The app has nothing else.
+
+    When the wording is unclear, nothing is demanded, because a wrong demand would reject good stories.
+    """
+    request = fold_accents(request).translate(str.maketrans("“”‘’–—", "\"\"''--"))
+    low, high = _length(request)
+    found = []  # (start, end, term)
+    for match in _QUOTED.finditer(request):
+        term = (match[1] or match[2]).strip(" ,.!?;:")
+        if len(term) > 1 and not _NOT_TEXT.search(request[:match.start()]):
+            found.append((match.start(), match.end(), term))
+    for match in [*_ONE_WORD.finditer(request), *_WORD_LIST.finditer(request)]:
+        for word in re.finditer(r"[a-zA-Z][\w'-]*", match[1]):
+            if word[0] not in _NOT_A_TERM:
+                found.append((match.start(1) + word.start(), match.start(1) + word.end(), word[0]))
+    found.sort()
+
+    required, forbidden, exact = [], [], {}
+    for start, _, term in found:
+        said = re.sub(r'"[^"\n]*"', "", request[:start])
+        sentence = re.split(r"[.!?;\n]|\bbut\b", said)[-1]
+        (forbidden if _FORBIDDEN.search(sentence) else required).append(term)
     for match in _EXACT.finditer(request):
-        before = [term for end, term in terms if end <= match.start()]
-        if before:
-            times = match[1].lower()
-            result["exact_term_counts"][before[-1]] = COUNTS.get(times) or _amount(times.split()[0])
-    result["required_terms"] += _NAMED.findall(request)
-    result["required_terms"] = list(dict.fromkeys(result["required_terms"]))
-    if match := _PARAGRAPHS.search(request):
+        before = [term for _, end, term in found if end <= match.start() and term in required]
+        after = [term for start, _, term in found if start >= match.end() and term in required]
+        for term in before if match[2] else before[-1:] or after[:1]:
+            exact[term] = _times(match[1])
+    for _, end, term in found:
+        if term in required and (match := _REPEATED.match(request, end)):
+            exact.setdefault(term, _times(match[1]))
+    required += [name for match in _NAMED.finditer(request) for name in match.groups() if name]
+    result = {"word_min": low, "word_max": high, "exact_term_counts": exact,
+              "required_terms": list(dict.fromkeys(required)), "forbidden_terms": forbidden}
+    match = _PARAGRAPHS.search(request)
+    if match and not _LOOSE.search(request[:match.start()]):
         result["paragraph_count"] = _amount(match[1])
     return result
+
+
+def _times(text):
+    text = text.lower()
+    return COUNTS.get(text) or _amount(text.rsplit(maxsplit=1)[0])
 
 
 def is_severely_repetitive(story):

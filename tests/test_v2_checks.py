@@ -48,6 +48,46 @@ class RequestParsing(unittest.TestCase):
         self.assertEqual(parsed["exact_term_counts"], {"red kite": 2})
         self.assertEqual(parsed["paragraph_count"], 3)
 
+    def test_real_wording(self):
+        length = {
+            "a 150-word story": (128, 172), "in 120 words please": (102, 138), "150 words max": (75, 150),
+            "maximum 150 words": (75, 150), "150 words or less": (75, 150), "no longer than 150 words": (75, 150),
+            "It should not be more than 180 words.": (90, 180), "Don’t go over 150 words.": (75, 150),
+            "never over 150 words": (75, 150), "no less than 150 words": (150, 300), "a minimum of 120 words": (120, 240),
+            "from 100 words to 150 words": (100, 150), "just under 200 words": (100, 200), "5 sentences": (100, 200),
+        }
+        for request, expected in length.items():
+            parsed = constraints_from_request(request)
+            self.assertEqual((parsed["word_min"], parsed["word_max"]), expected, request)
+        terms = {
+            "twins named Anna and Ben": ["Anna", "Ben"], "a boy named José": ["Jose"], "a robot named R2": ["R2"],
+            "a story called The Lost Kite": [], 'a story called "The Lost Kite"': [], 'a story titled "Midnight"': [],
+            "Her name is Lily and she is five.": ["Lily"], "the hero is named Tom's Dog": ["Tom"],
+            "Use the words moon, star and sun.": ["moon", "star", "sun"], "Words to use: bridge, tiny": ["bridge", "tiny"],
+            "The word count should be low.": [], 'My son said "tell me about trains".': [], "a rock 'n' roll band": [],
+            "'Twas the night before the boys' race": [], "Don't forget to use \"moon\".": ["moon"],
+            'Do not use "dark", but use "moon".': ["moon"],
+            'Use the words "without" and "cat".': ["without", "cat"],
+            'In no more than 200 words, use the word "moon".': ["moon"], 'Not over 200 words, with the word "moon".': ["moon"],
+        }
+        for request, expected in terms.items():
+            self.assertEqual(constraints_from_request(request)["required_terms"], expected, request)
+        exact = {
+            "the word moon exactly twice": {"moon": 2}, 'Use "moon" twice.': {"moon": 2},
+            'Use exactly two times the word "moon".': {"moon": 2}, 'Use "moon" and "sun" exactly once each.': {"moon": 1, "sun": 1},
+            'Use "moon" exactly once and "sun" exactly three times.': {"moon": 1, "sun": 3}, 'Use "moon". Twice a day he sang.': {},
+        }
+        for request, expected in exact.items():
+            self.assertEqual(constraints_from_request(request)["exact_term_counts"], expected, request)
+        paragraphs = {"a single paragraph": 1, "in one short paragraph": 1, "a three-paragraph story": 3, "3-4 paragraphs": None,
+                      "at least 3 paragraphs": None, "two or three paragraphs": None, "the first two paragraphs": None}
+        for request, expected in paragraphs.items():
+            self.assertEqual(constraints_from_request(request).get("paragraph_count"), expected, request)
+
+    def test_forbidden_words_must_be_absent(self):
+        request = 'A fox named Pip. Please avoid the word "dark".'
+        self.assertEqual(choose([story(120) + " Dark!", story(120)], [True] * 2, request), (1, True))
+
     def test_apostrophes_are_not_quotes(self):
         for request in ("It's Tim's dog and Sue's cat.", "the dogs' bowl and the cats' bed", "don't and won't"):
             self.assertEqual(constraints_from_request(request)["required_terms"], [], request)

@@ -49,7 +49,8 @@ def trainer(code, data, out, gpus, options):
     command = [sys.executable, "-m", "torch.distributed.run", "--standalone", f"--nproc_per_node={len(gpus)}",
                "-m", "storygpt.train", "--data", str(data), "--out", str(out)]
     for name, value in options.items():
-        command += [f"--{name}"] if value is True else [f"--{name}", str(value)]
+        if value is not False:
+            command += [f"--{name}"] if value is True else [f"--{name}", str(value)]
     log("START", out.name, json.dumps(options))
     environment = os.environ | {"CUDA_VISIBLE_DEVICES": ",".join(map(str, gpus)), "PYTHONPATH": str(code),
                                 "PYTHONUNBUFFERED": "1", "OMP_NUM_THREADS": "2"}
@@ -94,8 +95,12 @@ class GpuMonitor:
              "--format=csv,noheader,nounits", "-l", "15"], stdout=self.stream, stderr=subprocess.STDOUT)
 
     def __exit__(self, *_):
+        # An error here would end the notebook before its receipt, so a stuck monitor is killed and forgotten.
         self.process.terminate()
-        self.process.wait(timeout=10)
+        try:
+            self.process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            self.process.kill()
         self.stream.close()
 
 
