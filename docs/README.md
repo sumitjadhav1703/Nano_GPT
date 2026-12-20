@@ -1,12 +1,14 @@
 # NanoGPT
 
-NanoGPT is a small, byte-level GPT for short English story completion. The [active plan](../AGENTS.md) is the entry point for Codex. The five original Karpathy lecture files remain at the root because the adapter and published run depend on their paths and hashes.
+NanoGPT is a small, byte-level GPT. The current demo completes story openings. The [active prompt-to-story milestone](prompt-to-story.md) aims to generate a complete English story from a natural-language request. The five original Karpathy lecture files remain at the root because the adapter and published run depend on their paths and hashes.
+
+Resume development on `codex/prompt-to-story` with the [copy-ready agent handoff](agent-handoff.md). The fresh corpus, 200M-byte pretraining run, and supervised pairs are verified. The development completion review failed, so the supervised pilot is on hold. The [run record](prompt-to-story.md#run-record) has the evidence. The [story quality research](story-quality-research.md) ranks the likely causes and the proposed fixes.
 
 [Open the public NanoGPT demo](https://nano-gpt-sumitjadhav.streamlit.app/) to generate a continuation and inspect the model's next-byte probabilities.
 
 Pick an example opening or write your own. The editor reports the UTF-8 byte count. The continuation panel keeps the last submitted opening, result, and probabilities together while you edit. Deploy frontend updates by pushing the reviewed change to `main` in the [private Nano_GPT repository](https://github.com/sumitjadhav1703/Nano_GPT). Streamlit Community Cloud pulls from that branch.
 
-The [next model experiment](model-improvement.md) sets a bounded CUDA budget and defines the quality checks for replacing the release checkpoint.
+The [3,000-to-4,000-step experiment](model-improvement.md) records the Colab extension and its release decision. The [open-data experiment](open-data-experiment.md) records the matched data pilots, answer-only trials, and the decision to keep the step-3,000 release. Its sampler and punctuation results are benchmarks for the earlier continuation task.
 
 | Location | Contents |
 |---|---|
@@ -19,7 +21,7 @@ The [next model experiment](model-improvement.md) sets a bounded CUDA budget and
 
 The previous Kaggle version keeps its original title and output path. See the [Run 1 recovery and evaluation record](run-01-evaluation.md) for artifact checksums and comparison results. The app retains `TINYVERSE_CHECKPOINT` as its checkpoint-path override.
 
-## TinyStories pretraining and instruction-following experiment
+## Original TinyStories continuation experiment
 
 The original Karpathy lecture files remain untouched. This implementation reuses the exact pinned class definitions without running the lecture scripts. All optimizer steps require a free cloud CUDA runtime. Do not train on the Mac. Run 1 is available as private Kaggle output and as a verified local download.
 
