@@ -9,9 +9,9 @@ Version 2 takes an English request and writes a complete 100–200 word story. I
 | 1. Document version 1 | Done |
 | 2. Write `storygpt/`: model, trainer, generation, tokenizer, requests, data | Done |
 | 3. Hard tests | Done |
-| 4. Plant bugs to prove the tests catch them | In progress |
+| 4. Plant bugs to prove the tests catch them | Local part done. GPU part `storygpt-v2-planted` is queued |
 | 5. Build and verify the data on Kaggle CPU | First build verified. It is final unless a data bug turns up |
-| 6. Rehearse on two T4s: cloud tests, speed, kill and resume, learning rate | Not started |
+| 6. Rehearse on two T4s: cloud tests, speed, kill and resume, learning rate | All passed except the learning rate, `storygpt-v2-rates`, which is running |
 | 7. One 8.5-hour training run | Not started |
 | 8. Blind review on the 60 development requests | Not started |
 
