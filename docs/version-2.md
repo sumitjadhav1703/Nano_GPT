@@ -190,7 +190,7 @@ Two new reviewers scored 132 shuffled single attempts at temperature 0.7. A pass
 
 Guidance is not in `storygpt/generate.py` yet. The scripts and frozen scores are private in `artifacts/storygpt-v2/`.
 
-**Proposed next step, not started:** build training requests in more styles from the existing stories, mainly open premises and plot rules, and fine-tune the current model on them. The style of the 60 development requests is now known, so a new set of fresh requests must measure the result.
+**Next step, approved on 21 December 2026:** train on more kinds of requests, with a new unseen test. The research and the plan are in [request-following.md](request-following.md).
 
 ### Long run, 21 December 2026
 
