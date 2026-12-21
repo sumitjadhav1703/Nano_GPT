@@ -13,7 +13,7 @@ Version 2 takes an English request and writes a complete 100–200 word story. I
 | 5. Build and verify the data on Kaggle CPU | Done |
 | 6. Rehearse on two T4s: cloud tests, speed, kill and resume, learning rate | Done |
 | 7. One 8.5-hour training run | Done in 7.95 hours |
-| 8. Blind review on the 60 development requests | In progress |
+| 8. Blind review on the 60 development requests | Done: 2 of 60 passed, below the milestone of 30 |
 
 The long run starts only after steps 3 to 6 pass. Merging to `main`, changing the public demo, opening the 120 sealed requests and starting a second long run each need Sumit's approval.
 
@@ -141,6 +141,56 @@ The kill drill stopped a run at step 250 and resumed it from step 237. It missed
 ### Planted bugs on the GPU, 20 December 2026
 
 Job [`storygpt-v2-planted`](https://www.kaggle.com/code/sumit1703/storygpt-v2-planted) ran the GPU tests against 8 planted bugs. Seven were caught, including training without gradient exchange between the GPUs. The eighth replaces the hard exit after an error with a normal one. The tests show that both ranks still stop with an error, so it does no harm here.
+
+### Blind review 1, 21 December 2026
+
+**2 of 60 development requests passed. The first milestone is 30.** The single-attempt result and the result with up to 8 attempts are the same.
+
+Job [`storygpt-v2-stories`](https://www.kaggle.com/code/sumit1703/storygpt-v2-stories) first compared four temperatures at top-p 0.95 on 200 validation requests with 8 attempts each. Automatic passes were 151 at 0.6, **159 at 0.7**, 146 at 0.8 and 151 at 1.0. It then wrote the development stories at 0.7.
+
+| Measure, single attempt, of 60 | Result |
+|---|---:|
+| Finished, and 100 to 200 words | 60 |
+| Automatic checks passed | 46 |
+| Full adherence, reviewer A / B | 5 / 5 |
+| Full resolution, reviewer A / B | 13 / 11 |
+| Full pass from both reviewers | 2 |
+| Severe repetition | 2 |
+
+Two separate reviewers scored 77 shuffled items: 60 single attempts, 2 stories where a retry was chosen, and 15 real validation stories. Both passed 12 of the 15 real stories, so the review can recognise a good story. They agreed on the pass decision for 76 of 77 items. Both reviewers are the same kind of AI model, so their agreement is weaker evidence than two people would give. The scores were frozen before the key was opened.
+
+| File | SHA-256 |
+|---|---|
+| `scores-a.csv` | `dbb4b5373cf55734e671aa65d265e98ad9279740162176d7998faaf9f2bd9bec` |
+| `scores-b.csv` | `8794a475a5efaa8c99fe1ac2db0c0cf1f5e5343cb50bcebde7ee13011a1ec8ef` |
+
+**Main failure:** the model writes fluent stories on the topic but drops what the request asks to happen. Checks for a hidden bug found none:
+
+- In 1,500 sampled rows per pass, about 2,600 requests each, requests share 46% of their content words with their own story and 7% with another story, in all five passes.
+- Cached generation matches full scoring within 0.00002.
+- On 40 validation stories per group, the right request lowers the TinyStories loss from 0.928 to 0.783 nats per token for plots, but only from 0.976 to 0.953 for required words.
+
+### Blind review 2, 21 December 2026
+
+This review looks for the cause of the first result. Guidance runs the model twice per token, with and without the request, and extrapolates: `none + g * (request - none)`. It works because a fifth of the training stories had no request. A strength of 2 was fixed before the review. On 36 validation requests with 4 samples each, it raised the rate of included words from 47% to 76%, and stories within 100 to 200 words fell from 143 to 126 of 144.
+
+Two new reviewers scored 132 shuffled single attempts at temperature 0.7. A pass here needs full scores from both. Automatic checks are listed apart.
+
+| Stories | Both reviewers pass | Full adherence, C / D | Full resolution, C / D |
+|---|---:|---:|---:|
+| Real validation stories | 12 of 12 | 12 / 12 | 12 / 12 |
+| Familiar plot requests, no guidance | 7 of 30 | 9 / 8 | 19 / 21 |
+| Familiar plot requests, guidance 2 | **17 of 30** | 21 / 21 | 18 / 18 |
+| Development requests, guidance 2 | 1 of 60 | 9 / 9 | 5 / 4 |
+
+- **Main failure: unfamiliar requests.** With guidance, the model answers 17 of 30 plot requests worded like its training data, and 1 of 60 development requests. Training requests describe events that happen in the story. The development requests give an open premise or rule and leave the events to the model.
+- **Guidance helps only on familiar requests.** On the same 30, it turned 12 failures into passes and 2 passes into failures. On development requests, full resolution was 13 / 11 without guidance in review 1 and 5 / 4 with it, from different reviewers.
+- With automatic checks added, the development result stays 1 of 60.
+- The reviewers agreed on the pass decision for 129 of 132 items. The limits of review 1 also apply here.
+
+Guidance is not in `storygpt/generate.py` yet. The scripts and frozen scores are private in `artifacts/storygpt-v2/`.
+
+**Proposed next step, not started:** build training requests in more styles from the existing stories, mainly open premises and plot rules, and fine-tune the current model on them. The style of the 60 development requests is now known, so a new set of fresh requests must measure the result.
 
 ### Long run, 21 December 2026
 
