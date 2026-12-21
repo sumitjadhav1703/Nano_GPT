@@ -12,8 +12,8 @@ Version 2 takes an English request and writes a complete 100–200 word story. I
 | 4. Plant bugs to prove the tests catch them | Done |
 | 5. Build and verify the data on Kaggle CPU | Done |
 | 6. Rehearse on two T4s: cloud tests, speed, kill and resume, learning rate | Done |
-| 7. One 8.5-hour training run | Started 21 December 2026 as `storygpt-v2-long` |
-| 8. Blind review on the 60 development requests | Not started |
+| 7. One 8.5-hour training run | Done in 7.95 hours |
+| 8. Blind review on the 60 development requests | In progress |
 
 The long run starts only after steps 3 to 6 pass. Merging to `main`, changing the public demo, opening the 120 sealed requests and starting a second long run each need Sumit's approval.
 
@@ -141,6 +141,29 @@ The kill drill stopped a run at step 250 and resumed it from step 237. It missed
 ### Planted bugs on the GPU, 20 December 2026
 
 Job [`storygpt-v2-planted`](https://www.kaggle.com/code/sumit1703/storygpt-v2-planted) ran the GPU tests against 8 planted bugs. Seven were caught, including training without gradient exchange between the GPUs. The eighth replaces the hard exit after an error with a normal one. The tests show that both ranks still stop with an error, so it does no harm here.
+
+### Long run, 21 December 2026
+
+Job [`storygpt-v2-long`](https://www.kaggle.com/code/sumit1703/storygpt-v2-long), two T4s, 7.95 hours, peak rate 2e-3. It completed all 47,300 steps. All 11 downloaded files match the receipt.
+
+| Item | Value |
+|---|---:|
+| Target tokens | 2,835,090,608, all five passes |
+| Median speed | 100,442 target tokens per second |
+| Updates skipped by fp16 overflow | 17 |
+| Final and best mean validation loss | 1.3068 |
+| TinyStories / SimpleStories validation loss | 1.0534 / 1.5602 |
+
+| Step | Mean validation loss |
+|---:|---:|
+| 1,000 | 2.0031 |
+| 8,000 | 1.5421 |
+| 20,000 | 1.4568 |
+| 32,000 | 1.3751 |
+| 40,000 | 1.3218 |
+| 47,300 | 1.3068 |
+
+Validation loss was still falling slightly at the end, so there is no sign of overfitting. `model-best.pt` and `model-last.pt` are the same file, SHA-256 `aa1cb8ba426461603e05bf6ad3275bb0e6444f408f1060376217e90812fb5e54`.
 
 ### Learning rate, 20 and 21 December 2026
 
