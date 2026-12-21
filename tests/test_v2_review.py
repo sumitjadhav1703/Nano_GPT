@@ -98,5 +98,25 @@ class Review(unittest.TestCase):
             review.load_requests(path, hashlib.sha256(path.read_bytes()).hexdigest())
 
 
+
+class ComparisonTests(unittest.TestCase):
+    def test_range_matches_published_values(self):
+        for passed, count, low, high in ((30, 60, .377, .623), (0, 10, 0, .278), (10, 10, .722, 1), (81, 263, .2553, .3662)):
+            found = review.pass_range(passed, count)
+            self.assertAlmostEqual(found[0], low, 3)
+            self.assertAlmostEqual(found[1], high, 3)
+
+    def test_paired_comparison_counts_only_changes(self):
+        old = {number: number < 4 for number in range(20)}
+        new = {number: 2 <= number < 14 for number in range(20)}
+        found = review.compare(old, new)
+        self.assertEqual((found["gained"], found["lost"]), (10, 2))
+        self.assertAlmostEqual(found["p"], 2 * (66 + 12 + 1) / 4096)
+        self.assertEqual(review.compare(old, old), {"gained": 0, "lost": 0, "p": 1.0})
+        self.assertEqual(review.compare({1: True, 2: False}, {1: False, 2: True})["p"], 1.0)
+        with self.assertRaises(ValueError):
+            review.compare(old, {1: True})
+
+
 if __name__ == "__main__":
     unittest.main()

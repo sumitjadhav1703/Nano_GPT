@@ -3,6 +3,7 @@
 import csv
 import hashlib
 import json
+import math
 from pathlib import Path
 import random
 import re
@@ -109,3 +110,21 @@ def score(reviews, key, results):
     return {"single_attempt": sum(single.values()), "system": sum(system.values()), "requests": len(results),
             "controls": sum(controls), "control_count": len(controls),
             "system_by_stratum": {name: [sum(values), len(values)] for name, values in strata.items()}}
+
+
+def pass_range(passed, count):
+    """The 95% Wilson range for a pass rate, as two shares."""
+    z = 1.959964
+    rate, spread = passed / count, z * z / count
+    middle, half = rate + spread / 2, z * math.sqrt(rate * (1 - rate) / count + spread / (4 * count))
+    return max(0.0, (middle - half) / (1 + spread)), min(1.0, (middle + half) / (1 + spread))
+
+
+def compare(old, new):
+    """Two {request id: passed} results on the same requests: gained, lost, and the exact two-sided sign test."""
+    if old.keys() != new.keys():
+        raise ValueError("The two results cover different requests")
+    gained = sum(new[item] and not old[item] for item in old)
+    lost = sum(old[item] and not new[item] for item in old)
+    tail = sum(math.comb(gained + lost, k) for k in range(max(gained, lost), gained + lost + 1))
+    return {"gained": gained, "lost": lost, "p": min(1.0, tail / 2 ** (gained + lost - 1)) if gained + lost else 1.0}
