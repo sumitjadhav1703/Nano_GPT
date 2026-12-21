@@ -170,6 +170,56 @@ Two separate reviewers scored 77 shuffled items: 60 single attempts, 2 stories w
 - Cached generation matches full scoring within 0.00002.
 - On 40 validation stories per group, the right request lowers the TinyStories loss from 0.928 to 0.783 nats per token for plots, but only from 0.976 to 0.953 for required words.
 
+### Small training test, 22 December 2026
+
+**Result: the gate failed.** It needed 9 of 60 and a clear gain. No main fine-tune ran.
+
+Job `storygpt-v2-small-test`, one T4 per arm, 0.34 GPU hours, starting from the finished model at a peak rate of 2e-4. Both arms finished with exit code 0, and all 17 files match the receipt. The review uses `model-last.pt`. Mean validation loss on the old data rose from 1.3068 to 1.3317 (story) and 1.3318 (plan).
+
+Guidance was chosen by automatic checks on the requests' own seeds: 1.25 for both arms, 1.5 for the current model. The review used other seeds. Two new reviewers scored 192 shuffled items and agreed on 190. A pass needs both reviewers and the automatic checks.
+
+| Source | Pass | Full adherence, E / F | Full resolution, E / F |
+|---|---:|---:|---:|
+| Real validation stories | 12 of 12 | 12 / 12 | 12 / 12 |
+| Current model | 2 of 60 | 14 / 10 | 7 / 6 |
+| Story only | 3 of 60 | 12 / 10 | 15 / 10 |
+| Plan, then story | 2 of 60 | 9 / 9 | 9 / 9 |
+
+#### Why it failed
+
+These checks used only the CPU and no training.
+
+**1. The training data is good. The writing is not.** Two more reviewers scored 160 items for 40 held-out requests of the trained kind and agreed on 157. Automatic checks are not part of these numbers.
+
+| Source | Both reviewers pass | 95% range |
+|---|---:|---:|
+| The helper's own stories | 36 of 40 | 77–96% |
+| Story only | 7 of 40 | 9–32% |
+| Plan, then story | 4 of 40 | 4–23% |
+| Plan arm with the helper's plan | 7 of 40 | 9–32% |
+
+A ready-made plan does not clearly help, so planning is not the main problem.
+
+**2. The model can hardly copy an unfamiliar word.** It was given a request about a word and the first piece of that word in the story. The table shows the mean probability of the remaining pieces.
+
+| Words | Current | Story | Plan |
+|---|---:|---:|---:|
+| 6 invented words, such as "mopkin" | 0.07 | 0.14 | 0.12 |
+| 9 unusual words with several pieces | 0.81 | 0.88 | 0.83 |
+
+In the review, quoted words and names from the request that are common in training reached 22 of 24 stories. Rarer ones reached 33 of 81. A skunk became a snail and a tambourine became a microphone. The likely reason is that the training stories reuse a small set of names and nouns, so the model never had to learn copying. That reason is not tested yet.
+
+**3. Open requests are harder still.** The story arm passed 7 of 40 on the trained kind and 3 of 60 on the tuning requests. The first number leaves out the automatic checks, so the gap is partly a different rule.
+
+| Frozen file | SHA-256 |
+|---|---|
+| `review-3/scores-e.csv` | `2ccc5e889a9c96083a36f762cdf101e8adb5ca6b3f0cf933e5475724a2cc68a9` |
+| `review-3/scores-f.csv` | `58e1664a6f54399518ba0c48cb034d4f1c181356455642b7ec2f7433e5649a8e` |
+| `review-4/scores-g.csv` | `4829a10502d9686379d75dfd814498b867954e91d85644d85dffdf86b12a2291` |
+| `review-4/scores-h.csv` | `cd9ac6affeb2009166cbb89bebf517ab2afd676e084282ebbd7dd2eb8272753f` |
+
+All reviewers are the same kind of AI model, so the limits of review 1 apply.
+
 ### Fine-tuning data 1, 22 December 2026
 
 Version 4 of `storygpt-v2-teacher` finished all 8,000 tasks in 10,767 seconds. The CPU job `storygpt-v2-finetune-data` then built both forms. Every file matches its receipt.

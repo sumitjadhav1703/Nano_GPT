@@ -14,35 +14,36 @@ Keep the sealed requests closed. Ask Sumit before merging to main, changing the
 public demo, opening the sealed requests or starting a second long run.
 ```
 
-## Resume point, 22 December 2026, during step 5
+## Resume point, 22 December 2026, after step 5
 
-Sumit approved the plan in [request-following.md](request-following.md) on 21 December 2026. It covers private Kaggle jobs and one fine-tune of up to 4 hours. Do not repeat the long run. The public demo, `main` and the 120 sealed requests are unchanged.
+**The small training test failed its gate, so the approved plan stopped there.** Do not run the main fine-tune and do not spend GPU quota until Sumit chooses the next step. The public demo, `main` and the 120 sealed requests are unchanged. The 120 fresh requests are still unread.
 
-| Step | State |
-|---|---|
-| 1 to 3. Research, frozen requests, guidance, plan step, `--init` | Done |
-| 4. Training data | First third done: 6,974 helper stories, verified. The rest waits for the result of step 5 |
-| 5. Small training test | On Kaggle: `sumit1703/storygpt-v2-small-test`, version 1, folder `artifacts/storygpt-v2/small-test-1` |
-| 6 to 8. Main fine-tune, blind test, decision | Not started |
+| Model | Passed of 60 tuning requests |
+|---|---:|
+| Current | 2 |
+| Story only | 3 |
+| Plan, then story | 2 |
 
-Do not push the small test again unless it failed. The queued job `storygpt-v2-teacher-tpu` is no longer needed. Leave it alone.
+The evidence is in the [run record](version-2.md#small-training-test-22-december-2026). In short:
 
-### What to do next
+- The helper's stories are good: 36 of 40 pass.
+- The model hardly copies unfamiliar words from the request.
+- A ready-made plan does not clearly help, so writing is the weak part.
 
-1. Run `artifacts/storygpt-v2/fetch.sh storygpt-v2-small-test small-test-1`.
-2. Run `artifacts/storygpt-v2/review3.py tune` and pick the guidance strength of each arm by its automatic passes.
-3. Run `review3.py make G_STORY G_PLAN`. Give `review-3/blind.csv` to two new reviewers in separate folders. Freeze both score files with SHA-256, then run `review3.py score`.
-4. Continue only if at least 9 of 60 pass and it is clearly better than the current model. Otherwise stop, find out why and tell Sumit.
+### Proposed next step, waiting for Sumit
 
-Use `model-last.pt` for the fine-tuned arms. `model-best.pt` is chosen on the old validation data, so it can still be the starting model.
+A copying test of about 1 GPU hour. Code replaces names and nouns with rare or invented words, the same way in the request and its story, so the model must read the request. Measure copying with `artifacts/storygpt-v2/copying.py`, then repeat the blind review on the tuning requests. If copying improves but stories stay weak, the next proposal is a deeper model trained on such data after 26 December. That is a second long run and needs its own approval.
+
+Nothing is running that matters. The queued job `storygpt-v2-teacher-tpu` is no longer needed. Leave it alone.
 
 ### Rules that are easy to miss
 
+- For a fine-tuned model use `model-last.pt`. `model-best.pt` is chosen on the old validation data, so it can still be the starting model.
 - Do not read `artifacts/storygpt-v2/fresh-1/final.json` before the final test. Only code may compare training data with it.
 - `artifacts/storygpt-v2/fresh-1/tuning.json` is for choosing settings, never for training.
 - The automatic checks cover length, words and paragraphs only. 42 of 60 automatic passes is not a pass rate.
 - The GPU test suite is longer now. `cloud/planted.py` allows 1,200 seconds per bug and counts a timeout as caught, so check that limit before using it again.
-- 12.8 GPU hours and 20 TPU hours were left before the small test. Both quotas reset on 26 December.
+- 12.5 GPU hours and 20 TPU hours were left after the small test. Both quotas reset on 26 December.
 - Give every job a new folder. `cloud/render.py` refuses one that already holds results.
 
 ## Where private evidence lives
