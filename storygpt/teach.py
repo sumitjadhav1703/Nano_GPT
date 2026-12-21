@@ -152,19 +152,24 @@ def parse_open(answer, spec):
         return None
     premise = " ".join(plain_text(match[1]).split())
     if (not 5 <= len(WORD.findall(premise)) <= 60 or not premise.isascii() or re.search(r'["\d]', premise)
-            or _LEAK.search(premise) or spec["name"] and not re.search(rf"\b{spec['name']}\b", premise)):
+            or _LEAK.search(premise) or spec["name"] and not re.search(rf"\b{spec['name']}\b", premise, re.I)):
         return None
     plan = _events(match[2])
-    story, _ = clean_story(match[3])
+    wanted = spec["constraints"]
+    story, _ = clean_story(match[3], (wanted["word_min"], wanted["word_max"]))
     if not plan or not story:
         return None
     request = f"{premise} {spec['demands']}"
-    wanted, read = spec["constraints"], constraints_from_request(request)
-    if any(sorted(read[key]) != sorted(wanted[key]) for key in ("required_terms", "forbidden_terms")) or (
+    read = constraints_from_request(request)
+    # The app also demands a name that follows "named" or "called", so such names join the demands.
+    names = [term for term in read["required_terms"] if term not in wanted["required_terms"] and term[0].isupper()]
+    terms = [term for term in read["required_terms"] if term not in names]
+    if sorted(terms) != sorted(wanted["required_terms"]) or sorted(read["forbidden_terms"]) != sorted(wanted["forbidden_terms"]) or (
             read["word_min"], read["word_max"], read["exact_term_counts"], read.get("paragraph_count")) != (
             wanted["word_min"], wanted["word_max"], wanted["exact_term_counts"], wanted.get("paragraph_count")):
         return None
-    constraints = wanted | {"required_terms": [*wanted["required_terms"], *([spec["name"]] if spec["name"] else [])]}
+    constraints = wanted | {"required_terms": list(dict.fromkeys(
+        [*wanted["required_terms"], *([spec["name"]] if spec["name"] else []), *names]))}
     if not check_story(story, constraints)["passed"]:
         return None
     return {"request": request, "plan": plan, "story": story, "constraints": constraints}

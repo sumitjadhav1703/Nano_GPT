@@ -51,8 +51,8 @@ _CHATTER = re.compile(
     r"|\bto be continued\b|https?:|\bwww\.|^ ?(?:-|\d+[.)] )|[*#_`~<>|\\\[\]{}]", re.I | re.M)
 
 
-def clean_story(raw):
-    """Return (story, None), or (None, reason) when the story should not be used."""
+def clean_story(raw, length=(100, 200)):
+    """Return (story, None), or (None, reason) when the story should not be used. `length` is in words."""
     if not isinstance(raw, str):
         return None, "not_text"
     text = _THE_END.sub("", plain_text(raw))
@@ -65,7 +65,7 @@ def clean_story(raw):
     text = re.sub(r"(?<=[^.!?\"')\n])\n+", " ", text)
     text = re.sub(r"\n+", "\n\n", text)
     words = WORD.findall(text.casefold())
-    if not 100 <= len(words) <= 200:
+    if not length[0] <= len(words) <= length[1]:
         return None, "word_count"
     if not re.match(r"[\"'(]*[A-Z]", text):
         return None, "start"
