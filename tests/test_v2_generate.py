@@ -81,7 +81,8 @@ class SamplerTests(unittest.TestCase):
                 self.assertEqual(draws(logits, Sampler(temperature, 1.0), 50), {4})
 
     def test_rejects_settings_without_a_meaning(self):
-        for settings in ((-1, 0.9), (float("nan"), 0.9), (float("inf"), 0.9), (1, 0), (1, 1.1), (1, float("nan"))):
+        for settings in ((-1, 0.9), (float("nan"), 0.9), (float("inf"), 0.9), (1, 0), (1, 1.1), (1, float("nan")),
+                         (1, 1, -1), (1, 1, float("nan")), (1, 1, float("inf"))):
             with self.subTest(settings), self.assertRaises(ValueError):
                 Sampler(*settings)
 
@@ -135,6 +136,46 @@ class GenerateTests(unittest.TestCase):
             expected.append(best)
         self.assertEqual(generate(model, tokenizer, "CAT", Sampler(0), 0, max_new_tokens=40)[0].tokens, expected)
 
+    def test_guidance_moves_away_from_the_story_without_a_request(self):
+        model, tokenizer = tiny_model(), FakeTokenizer()
+        for layer in (model.layers[0].self_attn.o_proj, model.layers[0].mlp.down_proj):
+            layer.weight.data *= 40  # otherwise the model repeats one letter, which hides a wrong cache
+
+        def expected(strength, neutral, count=30):
+            story = []
+            while len(story) < count:
+                asked, plain = (model(torch.tensor([tokenizer.prompt(text) + story]))[0, -1].log_softmax(-1)
+                                for text in ("CAT", neutral))
+                scores = plain + strength * (asked - plain)
+                scores[:3] = -torch.inf
+                best = scores.argmax().item()
+                if best == END:
+                    break
+                story.append(best)
+            return story
+
+        found = {}
+        for strength, neutral in ((0, None), (1, None), (3, None), (3, "DOG")):
+            with self.subTest(strength=strength, neutral=neutral):
+                sampler = Sampler(0, guidance=strength, neutral=neutral)
+                story = generate(model, tokenizer, "CAT", sampler, 0, max_new_tokens=30)[0].tokens
+                self.assertEqual(story, expected(strength, neutral))
+                self.assertGreater(len(set(story)), 3)
+                found[strength, neutral] = tuple(story)
+        self.assertEqual(len(set(found.values())), 4)  # each setting must matter, or the comparison proves nothing
+
+    def test_guidance_needs_a_second_pass_only_when_it_changes_something(self):
+        for request, strength, passes in (("CAT", 1, 1), ("CAT", 2, 2), (None, 2, 1), ("", 2, 1)):
+            with self.subTest(request=request, strength=strength):
+                model = ScriptedModel([[END]])
+                generate(model, FakeTokenizer(), request, Sampler(0, guidance=strength), seed=0)
+                self.assertEqual(len(model.calls), passes)
+
+    def test_a_long_neutral_request_still_fits_the_context(self):
+        sampler = Sampler(0, guidance=2, neutral="A" * 100)
+        story = generate(ScriptedModel([[10]]), FakeTokenizer(), "CAT", sampler, 0, max_new_tokens=10_000)[0].tokens
+        self.assertEqual(len(story), CONFIG.context - 102)
+
     def test_request_size_limit(self):
         model, tokenizer = ScriptedModel([[END]]), FakeTokenizer()
         generate(model, tokenizer, "A" * 192, Sampler(0), seed=0)
@@ -145,6 +186,74 @@ class GenerateTests(unittest.TestCase):
         for settings in ({"samples": 0}, {"max_new_tokens": 0}):
             with self.subTest(settings), self.assertRaises(ValueError):
                 generate(tiny_model(), FakeTokenizer(), "CAT", Sampler(), seed=0, **settings)
+
+
+class PlannerModel(torch.nn.Module):
+    """Writes the plan "GH" (or a longer one for the second row), then a story, by looking at the whole sequence."""
+
+    def __init__(self, plans, stories):
+        super().__init__()
+        self.config, self.plans, self.stories, self.prompts = CONFIG, plans, stories, []
+        self.anchor = torch.nn.Parameter(torch.zeros(1))
+
+    def new_cache(self):
+        return []
+
+    def forward(self, tokens, cache):
+        if not cache:
+            self.prompts.append(tokens.tolist())
+        cache.append(tokens)
+        logits = torch.zeros(*tokens.shape, self.config.vocab_size)
+        logits[..., PAD] = 100.0
+        for row, sequence in enumerate(torch.cat(cache, 1).tolist()):
+            if STORY in sequence:
+                written = len(sequence) - sequence.index(STORY) - 1
+                plan = sequence[sequence.index(4 + 26):sequence.index(STORY)] if 4 + 26 in sequence else []
+                answer = [*self.stories[len(plan) % len(self.stories)], END]
+                logits[row, -1, STORY] = 90.0  # must stay banned inside the story
+            else:
+                written = len(sequence) - 1 - sequence.index(4 + 26)
+                answer = [*self.plans[row], STORY]
+                logits[row, -1, END] = 90.0  # must stay banned inside the plan
+            logits[row, -1, answer[min(written, len(answer) - 1)]] = 50.0
+        return logits
+
+
+class PlanTokenizer(FakeTokenizer):
+    """The marker that opens the plan is one token here."""
+
+    def prompt(self, request=None):
+        if request is None:
+            return [STORY]
+        text, _, plan = request.partition("\nPlan:")
+        opened = [4 + 26, *(ord(c) - 61 for c in plan.strip())] if "\nPlan:" in request else []
+        return [REQUEST, *(ord(c) - 61 for c in text), *opened, STORY]
+
+
+class PlanTests(unittest.TestCase):
+    def test_each_story_follows_its_own_plan_and_the_plan_stays_out_of_the_text(self):
+        model = PlannerModel([[10, 11], [12, 13, 14]], [[40], [41, 42]])
+        results = generate(model, PlanTokenizer(), "CAT", Sampler(0, plan=True), seed=0, samples=2)
+        self.assertEqual([r.plan for r in results], ["GH", "IJK"])
+        self.assertEqual([r.tokens for r in results], [[41, 42], [40]])
+        self.assertEqual({r.stop_reason for r in results}, {"end"})
+        self.assertEqual(model.prompts[0], [[REQUEST, 6, 4, 23, 30]] * 2)
+        self.assertEqual(model.prompts[1:], [[[REQUEST, 6, 4, 23, 30, 10, 11, STORY]],
+                                             [[REQUEST, 6, 4, 23, 30, 12, 13, 14, STORY]]])
+
+    def test_guidance_compares_the_plan_and_request_with_neither(self):
+        model = PlannerModel([[10, 11]], [[40]])
+        generate(model, PlanTokenizer(), "CAT", Sampler(0, guidance=2, plan=True), seed=0)
+        self.assertEqual(model.prompts, [[[REQUEST, 6, 4, 23, 30]], [[REQUEST, 6, 4, 23, 30, 10, 11, STORY]], [[STORY]]])
+
+    def test_a_plan_that_never_ends_is_cut_and_the_story_still_comes(self):
+        model = PlannerModel([[10] * 500], [[40]])
+        result = generate(model, PlanTokenizer(), "CAT", Sampler(0, plan=True), seed=0)[0]
+        self.assertEqual((len(result.plan), result.tokens, result.stop_reason), (100, [40], "end"))
+
+    def test_without_a_request_there_is_no_plan(self):
+        result = generate(ScriptedModel([[10, END]]), PlanTokenizer(), None, Sampler(0, plan=True), seed=0)[0]
+        self.assertEqual((result.plan, result.tokens), (None, [10]))
 
 
 class LoadTests(unittest.TestCase):

@@ -14,19 +14,30 @@ from .requests import plain_text
 from .tokenizer import END, PAD, REQUEST, STORY
 
 FORMAT = "storygpt-v1"
+PLAN = "\nPlan:"  # opens the event plan at the end of the request, in training and here
+MAX_PLAN_TOKENS = 100
 MAX_REQUEST_TOKENS = 192  # leaves 318 of 512 tokens, enough for a 200-word story
 
 
 @dataclass(frozen=True)
 class Sampler:
-    """Temperature 0 always takes the most likely token."""
+    """Temperature 0 always takes the most likely token.
+
+    Guidance above 1 strengthens what the request changes. It compares the request with the neutral one, or with none.
+    With `plan` the model first writes a short event plan. Only a model trained on plans can do that.
+    """
 
     temperature: float = 0.8
     top_p: float = 0.95
+    guidance: float = 1.0
+    neutral: str | None = None
+    plan: bool = False
 
     def __post_init__(self):
         if not (math.isfinite(self.temperature) and self.temperature >= 0 and 0 < self.top_p <= 1):
             raise ValueError("Temperature must be zero or more, and top_p must be above 0 and at most 1")
+        if not (math.isfinite(self.guidance) and self.guidance >= 0):
+            raise ValueError("Guidance must be zero or more")
 
 
 @dataclass(frozen=True)
@@ -34,12 +45,13 @@ class Generation:
     text: str
     tokens: list  # story token IDs, without the end token
     stop_reason: str  # "end" or "length"
+    plan: str | None = None
 
 
-def next_tokens(logits, sampler, generator):
-    """Choose one token per row of logits with shape (batch, vocabulary)."""
+def next_tokens(logits, sampler, generator, stop=END):
+    """Choose one token per row of logits with shape (batch, vocabulary). `stop` is the only control token allowed."""
     logits = logits.float().clone()
-    logits[:, [PAD, REQUEST, STORY]] = -torch.inf
+    logits[:, [token for token in (PAD, REQUEST, STORY, END) if token != stop]] = -torch.inf
     if sampler.temperature == 0:
         return logits.argmax(-1)
     # With the best score at zero, a tiny temperature cannot overflow to infinity.
@@ -50,33 +62,55 @@ def next_tokens(logits, sampler, generator):
     return order.gather(1, torch.multinomial(odds, 1, generator=generator)).squeeze(1)
 
 
+def _continue(model, prompt, plain, sampler, generator, samples, limit, stop):
+    """Sample until the stop token. `plain` is the prompt that guidance compares with. Returns [(tokens, stopped)]."""
+    device = next(model.parameters()).device
+    cache, plain_cache = model.new_cache(), model.new_cache()
+    tokens = torch.tensor([prompt] * samples, device=device)
+    plain_tokens = plain and torch.tensor([plain] * samples, device=device)
+    written, stopped = [[] for _ in range(samples)], [False] * samples
+    for _ in range(limit):
+        logits = model(tokens, cache)[:, -1]
+        if plain:
+            base = model(plain_tokens, plain_cache)[:, -1].float().log_softmax(-1)
+            logits = base + sampler.guidance * (logits.float().log_softmax(-1) - base)
+        chosen = next_tokens(logits, sampler, generator, stop)
+        for row, token in enumerate(chosen.tolist()):
+            if token == stop:
+                stopped[row] = True
+            elif not stopped[row]:
+                written[row].append(token)
+        if all(stopped):
+            break
+        tokens = plain_tokens = chosen.unsqueeze(1)
+    return list(zip(written, stopped))
+
+
 @torch.inference_mode()
 def generate(model, tokenizer, request, sampler, seed, samples=1, max_new_tokens=400):
     if samples < 1 or max_new_tokens < 1:
         raise ValueError("samples and max_new_tokens must be at least 1")
     # The same plain text as in training. An empty request becomes "no request", which training also has.
-    prompt = tokenizer.prompt(fold_accents(plain_text(request or "")).strip() or None)
+    request = fold_accents(plain_text(request or "")).strip() or None
+    prompt = tokenizer.prompt(request)
     request_tokens = max(len(prompt) - 2, 0)
     if request_tokens > MAX_REQUEST_TOKENS:
         raise ValueError(f"The request has {request_tokens} tokens. The limit is {MAX_REQUEST_TOKENS}")
-    limit = min(max_new_tokens, model.config.context - len(prompt))
-    device = next(model.parameters()).device
-    generator = torch.Generator(device).manual_seed(seed)
-    cache = model.new_cache()
-    tokens = torch.tensor([prompt] * samples, device=device)
-    stories, finished = [[] for _ in range(samples)], [False] * samples
-    for _ in range(limit):
-        chosen = next_tokens(model(tokens, cache)[:, -1], sampler, generator)
-        for row, token in enumerate(chosen.tolist()):
-            if token == END:
-                finished[row] = True
-            elif not finished[row]:
-                stories[row].append(token)
-        if all(finished):
-            break
-        tokens = chosen.unsqueeze(1)
-    return [Generation(tokenizer.decode(story), story, "end" if done else "length")
-            for story, done in zip(stories, finished)]
+    generator = torch.Generator(next(model.parameters()).device).manual_seed(seed)
+    # Without a request there is nothing to strengthen and nothing to plan.
+    plain = tokenizer.prompt(sampler.neutral) if sampler.guidance != 1 and request else None
+
+    def write(prompt, count, plan=None):
+        limit = min(max_new_tokens, model.config.context - max(len(prompt), len(plain or [])))
+        return [Generation(tokenizer.decode(story), story, "end" if done else "length", plan)
+                for story, done in _continue(model, prompt, plain, sampler, generator, count, limit, END)]
+
+    if not (sampler.plan and request):
+        return write(prompt, samples)
+    # The plan needs no guidance. Plans differ in length, so each story gets a pass of its own.
+    opened = tokenizer.prompt(request + PLAN)[:-1]
+    plans = _continue(model, opened, None, sampler, generator, samples, MAX_PLAN_TOKENS, STORY)
+    return [write([*opened, *plan, STORY], 1, tokenizer.decode(plan).strip())[0] for plan, _ in plans]
 
 
 def load_model(path, device, sha256):
