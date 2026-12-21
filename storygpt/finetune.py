@@ -19,6 +19,7 @@ from tempfile import TemporaryDirectory
 
 import numpy as np
 
+from .copying import swap
 from .data import BATCH, ROW, SCHEMA, Embargo, NearMatches, file_record, story_key, write_rows
 from .generate import MAX_PLAN_TOKENS, MAX_REQUEST_TOKENS, PLAN
 from .requests import build_example
@@ -74,7 +75,20 @@ def stories_of(rows):
             story.append(token)
 
 
-def helper_document(item, form, rng, tokenizer):
+def swapped(request, story, rng, share, embargo, count, tokenizer):
+    """The pair with invented words for this share of the stories, when request and story share a word and still fit."""
+    changed = swap(request, story, rng) if rng.random() < share else None
+    if not changed or embargo.hits(*changed):
+        return request, story
+    asked, _, plan = changed[0].partition(PLAN)
+    if (len(tokenizer.encode(asked)) > MAX_REQUEST_TOKENS or len(tokenizer.encode(plan)) >= MAX_PLAN_TOKENS
+            or len(tokenizer.document(changed[1], changed[0])) > ROW):
+        return request, story
+    count["swapped"] += 1
+    return changed
+
+
+def helper_document(item, form, rng, tokenizer, change):
     """The token list of one helper story, or None when the request or the plan is too long to be used."""
     request, claims = finish(join_parts(item["parts"], rng), item["story"], rng, item["terms"])
     if len(tokenizer.encode(request)) > MAX_REQUEST_TOKENS:
@@ -84,7 +98,8 @@ def helper_document(item, form, rng, tokenizer):
         if len(tokenizer.encode(plan)) >= MAX_PLAN_TOKENS:
             return None, claims
         request += PLAN + plan
-    document = tokenizer.document(item["story"], request)
+    request, story = change(request, item["story"], rng)
+    document = tokenizer.document(story, request)
     return (document if len(document) <= ROW else None), claims
 
 
@@ -105,10 +120,13 @@ def build_pass(args, number, items, staged):
     used = iter(order)
     extra = Counter()
 
+    def change(request, story, rng):
+        return swapped(request, story, rng, args.copy_share, embargo, extra, tokenizer)
+
     def helper():
         for item in items:
             document, claims = helper_document(item, args.form, random.Random(f"{args.seed}:{number}:{item['id']}"),
-                                               tokenizer)
+                                               tokenizer, change)
             extra["helper" if document else "too_long"] += 1
             if document:
                 yield document, claims
@@ -121,7 +139,8 @@ def build_pass(args, number, items, staged):
                 example = demanding_example(tokenizer.decode(story), rng)
                 if example and not embargo.hits(example.request, example.story) and extra["demands"] < args.demands:
                     extra["demands"] += 1
-                    yield tokenizer.document(example.story, example.request), example.claims
+                    request, story = change(example.request, example.story, rng)
+                    yield tokenizer.document(story, request), example.claims
 
     def batches():
         documents = [*helper(), *demands()]
@@ -177,6 +196,7 @@ def build(args, staged):
     (staged / "manifest.json").write_text(json.dumps({
         "schema": SCHEMA, "form": args.form, "seed": args.seed, "passes": args.passes,
         "vocab_size": manifest["vocab_size"], "embargo_sha256": args.embargo[1], "fit": args.fit,
+        "copy_share": args.copy_share,
         "base_manifest_sha256": file_record(args.base / "manifest.json")["sha256"],
         "helper_sha256": [file_record(path)["sha256"] for path in args.helper],
         "answers": reasons, "requests": {name: summary for name, _, summary in results}, "files": files,
@@ -195,6 +215,7 @@ def main(arguments=None):
     parser.add_argument("--passes", type=int, required=True)
     parser.add_argument("--demands", type=int, required=True, help="stories with exact words per pass")
     parser.add_argument("--old-share", type=float, default=.5)
+    parser.add_argument("--copy-share", type=float, default=0, help="share of the new stories that get invented words")
     parser.add_argument("--seed", type=int, default=1)
     args = parser.parse_args(arguments)
     if args.out.exists() or args.out.is_symlink():

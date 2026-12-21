@@ -4,6 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 import random
+import re
 import sys
 import tempfile
 import unittest
@@ -186,6 +187,30 @@ class BuildTests(unittest.TestCase):
         self.assertEqual(verify_data(self.root / "three", 560)[0]["passes"], 3)
         first, third = (np.fromfile(self.root / f"three/train-{number}.bin", "<u2").reshape(-1, ROW) for number in (0, 2))
         self.assertFalse({row.tobytes() for row in first} == {row.tobytes() for row in third})
+
+    def test_swapped_words_change_the_chosen_share_and_stay_true(self):
+        self.build("story", "none", **{"copy-share": 0})
+        self.assertEqual((self.root / "none/train-0.bin").read_bytes(), (self.root / "story/train-0.bin").read_bytes())
+        plain = {story for _, story in self.documents("story", 0)[0]}
+        shares = []
+        for share in (.5, 1):
+            self.build("story", f"copy-{share}", **{"copy-share": share})
+            found, old, new = self.documents(f"copy-{share}", 0)
+            self.assertEqual((old, len(found)), (new, 150))
+            changed = [(request, story) for request, story in found if story not in plain]
+            for request, story in changed:
+                self.assertTrue(check_story(story, constraints_from_request(request))["passed"], request)
+                self.assertTrue(set(re.findall("[a-z]{4,}", request.lower())) & set(re.findall("[a-z]{4,}", story.lower())))
+            manifest, _ = verify_data(self.root / f"copy-{share}", 560)
+            self.assertEqual(manifest["requests"]["train-0.bin"]["swapped"], len(changed))
+            shares.append(len(changed))
+        self.assertGreater(shares[0], 30)
+        self.assertGreater(shares[1], 1.6 * shares[0])
+
+    def test_without_old_rows(self):
+        self.build("story", "new-only", **{"old-share": 0})
+        found, old, _ = self.documents("new-only", 0)
+        self.assertEqual((old, len(found)), (0, 150))
 
     def test_a_changed_base_file_is_refused(self):
         path = self.root / "base/val-tiny.jsonl"
