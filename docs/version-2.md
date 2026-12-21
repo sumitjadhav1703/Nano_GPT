@@ -170,6 +170,27 @@ Two separate reviewers scored 77 shuffled items: 60 single attempts, 2 stories w
 - Cached generation matches full scoring within 0.00002.
 - On 40 validation stories per group, the right request lowers the TinyStories loss from 0.928 to 0.783 nats per token for plots, but only from 0.976 to 0.953 for required words.
 
+### Fine-tuning data 1, 22 December 2026
+
+Version 4 of `storygpt-v2-teacher` finished all 8,000 tasks in 10,767 seconds. The CPU job `storygpt-v2-finetune-data` then built both forms. Every file matches its receipt.
+
+| Item | Value |
+|---|---:|
+| Usable stories: new / ours | 3,104 / 3,870 |
+| Left out: too close to a test request | 18 |
+| Left out: length, form or request | 1,008 |
+| Exact-word stories per pass | 7,000 |
+| Passes, each with fresh wording | 8 |
+| Share of old rows | 50% |
+| Target tokens, story form / plan form | 49,789,444 / 54,212,159 |
+
+All 30 pairs in a new random sample were true. The leak check found 232 of 240 planted near-copies of the test requests, so it can miss a few.
+
+| Form | Manifest SHA-256 |
+|---|---|
+| Story | `753e8dcaa3386b8a775ee5f1299dc7fa6bcf1e16812f7f436fe9c5d3beb2673e` |
+| Plan | `2ada5b6a1927a4c7163b67e47a941db8b43fc3af1b5edaa85a0744ad3b3ba880` |
+
 ### Helper trials, 21 December 2026
 
 A larger open model writes and describes stories for the fine-tuning data. All trials are versions of the private job `storygpt-v2-teacher`.
