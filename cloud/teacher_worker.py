@@ -6,8 +6,8 @@ import math
 import sys
 import time
 
-from storygpt.teach import (describe_prompt, fit_prompt, logic_prompt, parse_description, parse_story, part_request,
-                            write_prompt)
+from storygpt.teach import (describe_prompt, fit_prompt, logic_prompt, open_prompt, parse_description, parse_open,
+                            parse_story, part_request, write_prompt)
 
 CHUNK = 128  # the clock is checked between chunks
 
@@ -25,12 +25,16 @@ def yes_share(output):
 def process(tasks, generate, check):
     """Run one batch. `generate` and `check` take prompts and return texts, and shares of yes."""
     results = [{key: value for key, value in task.items() if key != "example"} for task in tasks]
+    opening = [result for result in results if result["kind"] == "open"]
+    if opening:
+        for result, answer in zip(opening, generate([open_prompt(result["spec"]) for result in opening]), strict=True):
+            result |= parse_open(answer, result["spec"]) or {"failed": "open", "answer": answer}
     writing = [(result, task) for result, task in zip(results, tasks) if task["kind"] == "write"]
     for (result, task), answer in zip(writing, generate([write_prompt(task["spec"], task["example"])
                                                          for _, task in writing]), strict=True):
         story, reason = parse_story(answer, task["spec"])
         result |= {"story": story} if story else {"failed": reason, "answer": answer}
-    telling = [result for result in results if result["kind"] != "judge" and "failed" not in result]
+    telling = [result for result in results if result["kind"] in ("read", "write") and "failed" not in result]
     for result, answer in zip(telling, generate([describe_prompt(result["story"], result["proof_kind"])
                                                  for result in telling]), strict=True):
         parsed = parse_description(answer, result["story"])
@@ -40,7 +44,10 @@ def process(tasks, generate, check):
     for result in results:
         if "failed" in result:
             continue
-        if result["kind"] == "judge":
+        if result["kind"] == "open":
+            questions += [(result, "fit", fit_prompt(result["request"], result["story"])),
+                          (result, "logic", logic_prompt(result["story"]))]
+        elif result["kind"] == "judge":
             questions += [(result, "fit", fit_prompt(result.pop("request"), result["story"])),
                           (result, "logic", logic_prompt(result["story"]))]
         else:

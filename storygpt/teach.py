@@ -3,11 +3,12 @@
 "write": it gets ingredients picked by code and one of our stories as a style example, and writes a new story.
 "describe": it gets a story, ours or a new one, and writes event notes and the parts of a request the story satisfies.
 Code joins the parts into requests, and adds lengths, exact words and paragraph counts that code can prove.
+"open": code picks seed words, a plot rule, a voice and demands. It writes the request itself, a plan and the story.
 """
 
 import re
 
-from .checks import WORD, count_term, identity
+from .checks import WORD, check_story, constraints_from_request, count_term, identity
 from .data import clean_story
 from .names import FEMALE, MALE
 from .requests import (ADJECTIVES, DULL, EXACT_SENTENCES, KINDS, LENGTH_SENTENCES, NOUNS, NUMBERS, OPENERS,
@@ -52,6 +53,121 @@ _WHO, _TRAITS = sorted(KINDS - {"adult", "person", "animal", "creature", "insect
 _NAMES = sorted(FEMALE | MALE)
 _LEAK = re.compile(r"\b(?:the (?:story|text) (?:above|mentions|says|describes)|this story|given story|events?|summary|"
                    r"words? long|\d+ words|paragraphs?|json)\b|[\[\]{}<>*#_|]", re.I)
+
+
+# The rules above plus the kinds of request the models failed on 22 December 2026. All were written before the
+# fresh dev suite, so a model trained on them is still tested on rules it has not seen.
+TWISTS = [*RULES, "something refuses to do its job", "only one unusual thing may solve the problem",
+          "the trouble grows three times before it gets better", "two characters trade places for a while",
+          "a grown-up is wrong and a child shows them", "a promise that is hard to keep", "a contest",
+          "a mistake that is put right"]
+THINGS = """apple|bicycle|blanket fort|bridge|bubble|cactus|carrot|castle|cloud|comet|cookie jar|crayon|dinosaur bone
+doorbell|dragonfly|drum set|elevator|envelope|fence|fire truck|fountain|garden hose|ghost|glove|hammock|harmonica
+headphones|honey|iceberg|igloo|jelly|kettle|lemon|lighthouse|lunchbox|magnet|mailbox|muffin|mushroom|necklace
+noodle|notebook|ocean|onion|orange|paint|pancake|parachute|pebble|pepper|piano|pineapple|pizza|planet|pocket
+popcorn|potato|puddle|quilt|radio|rainbow|raincoat|robot|rocket|sandcastle|sandwich|scissors|seesaw|shadow
+skateboard|slide|snowball|snowman|soap|sofa|soup|staircase|star|statue|stove|strawberry|submarine|suitcase|sun
+sunflower|teacup|teddy bear|thunder|toaster|toothbrush|tractor|train|trampoline|treasure chest|trumpet|tulip
+turnip|typewriter|violin|volcano|waterfall|watermelon|wind|wishbone|yo-yo|zipper|banana|bathtub|bed|bench|blender
+bubble gum|bus|button box|calendar|candle shop|carousel|chalk|cheese|cherry|chimney|cushion|daisy|doll|egg
+fishing rod|flashlight|garden gnome|globe|guitar|hair clip|hose|ice cream|jigsaw|jump rope|kazoo|lollipop|map
+microscope|moon|mop|nail|oven|paper boat|peach|pencil case|piggy bank|pinwheel|plum|pogo stick|pond|pumpkin pie
+rake|recorder|rubber duck|ruler|sail|scooter|seashell|shoelace|snow globe|spider web|sponge|spoon|stamp|sticker
+tablecloth|tambourine|tissue|tomato|towel|traffic light|tricycle|trolley|umbrella stand|vase|wagon wheel|wheelbarrow
+whisk|wig|yarn""".replace("\n", "|").split("|")
+VOICES = ["a polite parent asking for a bedtime story for their child", "a busy person who types very short, plain sentences",
+          "a chatty grandparent", "a teacher planning a reading for the class", "a child asking in simple words",
+          "someone typing quickly in all lowercase letters", "someone who asks for it as a question",
+          "someone who makes one or two small spelling mistakes, never in a name", "an excited aunt or uncle",
+          "a person who puts the whole idea in one long sentence"]
+FORBIDDABLE = ["magic", "happy", "suddenly", "very", "sad", "scared", "dream", "smile", "nice", "little"]
+_SEEDS = sorted({*OBJECTS, *(thing for thing in THINGS if " " not in thing and "-" not in thing), *_WHO})
+_FORBID_SENTENCES = ['Do not use the word "{}".', "Don't use the word \"{}\".", 'Never use the word "{}".',
+                     'Leave out the word "{}".']
+_RANGES = ["{} to {} words", "between {} and {} words", "{}-{} words"]
+
+
+def make_open_spec(rng):
+    """Seeds, a plot rule, a voice, and demands in words the app reads exactly as `constraints`."""
+    seeds = rng.sample(_SEEDS, 2)
+    spec = {"seeds": seeds, "place": rng.choice(PLACES) if rng.random() < .4 else None,
+            "twist": rng.choice(TWISTS) if rng.random() < .7 else None,
+            "name": rng.choice(_NAMES) if rng.random() < .4 else None, "voice": rng.choice(VOICES)}
+    low, high = (100, 200) if rng.random() < .85 else rng.choice([(80, 150), (90, 160), (100, 180), (120, 200),
+                                                                  (120, 220), (150, 250), (100, 150), (150, 200)])
+    constraints = {"word_min": low, "word_max": high, "required_terms": [], "exact_term_counts": {}, "forbidden_terms": []}
+    demands = [rng.choice(LENGTH_SENTENCES).format(rng.choice(_RANGES).format(low, high))]
+    draw = rng.random()
+    if draw < .4:
+        word, listed = seeds[0], f'the word "{seeds[0]}"'
+        constraints["required_terms"].append(word)
+        if draw < .15:
+            constraints["exact_term_counts"][word] = count = rng.choice((2, 2, 3))
+            demands.append(rng.choice(EXACT_SENTENCES).format(listed, TIMES[count]))
+        else:
+            demands.append(rng.choice(TERM_SENTENCES).format(listed))
+    if rng.random() < .15:
+        word = rng.choice([word for word in FORBIDDABLE if word not in seeds])
+        constraints["forbidden_terms"].append(word)
+        demands.append(rng.choice(_FORBID_SENTENCES).format(word))
+    if rng.random() < .2:
+        constraints["paragraph_count"] = count = rng.choice((2, 3, 3, 4))
+        demands.append(rng.choice(PARAGRAPH_SENTENCES).format(f"{NUMBERS[count]} paragraphs"))
+    rng.shuffle(demands)
+    return spec | {"demands": " ".join(demands), "constraints": constraints}
+
+
+def open_prompt(spec):
+    things = " and ".join(f'"{seed}"' for seed in spec["seeds"])
+    lines = [f"The person is {spec['voice']}.", f"Their idea uses these things: {things}."]
+    if spec["place"]:
+        lines.append(f"It happens in {spec['place']}.")
+    if spec["name"]:
+        lines.append(f"The main character is named {spec['name']}, and the request must say this name.")
+    if spec["twist"]:
+        lines.append(f"The request must ask for this plot rule, in the person's own words: {spec['twist']}.")
+    return f"""You will write a request that a person might send to a story writer, then plan and write the story it asks for.
+
+{chr(10).join(lines)}
+
+REQUEST: 1 to 3 sentences in that person's voice. Give a main character and an unusual problem, wish or situation built from the things above. It may turn something usual the other way round. Leave the events to the writer: do not tell how the story goes on or how it ends. No quotation marks, no numbers, and nothing about words or paragraphs.
+PLAN: first one line that says who is who, then 4 to 6 events in order, each in 4 to 10 simple words. The last event solves the problem.
+STORY: a story for young children in simple words. It does everything the request asks, follows the plan, keeps every character's name and role, and has an ending that follows from the events. No title and no lesson at the end.
+
+After the request the person adds these demands, so the story must also obey them exactly:
+{spec['demands']}
+
+Answer in exactly this form and nothing else:
+REQUEST: ...
+PLAN:
+- ...
+STORY:
+..."""
+
+
+def parse_open(answer, spec):
+    """{"request", "plan", "story", "constraints"} when every demand holds, otherwise None."""
+    match = re.fullmatch(r"\s*REQUEST:\s*(.*?)\s*PLAN:\s*(.*?)\s*STORY:\s*(.*)", answer, re.S)
+    if not match:
+        return None
+    premise = " ".join(plain_text(match[1]).split())
+    if (not 5 <= len(WORD.findall(premise)) <= 60 or not premise.isascii() or re.search(r'["\d]', premise)
+            or _LEAK.search(premise) or spec["name"] and not re.search(rf"\b{spec['name']}\b", premise)):
+        return None
+    plan = _events(match[2])
+    story, _ = clean_story(match[3])
+    if not plan or not story:
+        return None
+    request = f"{premise} {spec['demands']}"
+    wanted, read = spec["constraints"], constraints_from_request(request)
+    if any(sorted(read[key]) != sorted(wanted[key]) for key in ("required_terms", "forbidden_terms")) or (
+            read["word_min"], read["word_max"], read["exact_term_counts"], read.get("paragraph_count")) != (
+            wanted["word_min"], wanted["word_max"], wanted["exact_term_counts"], wanted.get("paragraph_count")):
+        return None
+    constraints = wanted | {"required_terms": [*wanted["required_terms"], *([spec["name"]] if spec["name"] else [])]}
+    if not check_story(story, constraints)["passed"]:
+        return None
+    return {"request": request, "plan": plan, "story": story, "constraints": constraints}
 
 
 def make_spec(rng):

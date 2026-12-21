@@ -1,6 +1,6 @@
 """Let a stronger open model write stories and describe them. Inference only, one model per GPU or one on a TPU.
 
-job: {"seed", "read": [start, count], "write": [start, count], "install": [pip arguments], "wall-seconds",
+job: {"seed", "read": [start, count], "write": [start, count], "open": [start, count], "install": [pip arguments], "wall-seconds",
       "manifest_sha256", "device": "gpu" or "tpu", "workers": [{"name", "model", "revision", "options"}],
       "split": bool}
 With "split" the workers share the tasks. Without it each worker gets all of them, to compare models.
@@ -21,7 +21,7 @@ if tpu:
     subprocess.run([sys.executable, "-m", "pip", "install", "-q", "numpy", "pyarrow", "tokenizers"], check=True)
 import numpy as np
 from storygpt.data import ROW
-from storygpt.teach import PROOF_KINDS, make_spec
+from storygpt.teach import PROOF_KINDS, make_open_spec, make_spec
 from storygpt.tokenizer import END, STORY, StoryTokenizer
 
 started = time.monotonic()
@@ -35,6 +35,8 @@ folder = data_folder(job["manifest_sha256"])
 
 def training_stories(start, count, seed):
     """Stories of the first data pass in the random order of this seed."""
+    if not count:
+        return
     tokenizer = StoryTokenizer.load(folder / "tokenizer.json")
     rows = np.memmap(folder / "train-0.bin", dtype=np.uint16, mode="r").reshape(-1, ROW)
     found = 0
@@ -62,6 +64,9 @@ for number in range(job["write"][0], sum(job["write"])):
     rng = random.Random(f"{job['seed']}:write:{number}")
     tasks.append({"id": f"write-{number}", "kind": "write", "spec": make_spec(rng), "proof_kind": rng.choice(PROOF_KINDS),
                   "example": examples[number]})
+start, count = job.get("open", (0, 0))
+for number in range(start, start + count):
+    tasks.append({"id": f"open-{number}", "kind": "open", "spec": make_open_spec(random.Random(f"{job['seed']}:open:{number}"))})
 random.Random(job["seed"]).shuffle(tasks)  # a run that stops early still has both kinds
 reviewed = code / "private/reviewed.json"
 judge = [{"id": f"judge-{row['item']}", "kind": "judge", **row} for row in json.loads(reviewed.read_text())

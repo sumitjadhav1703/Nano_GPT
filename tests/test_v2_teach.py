@@ -7,8 +7,9 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from storygpt.checks import check_story, constraints_from_request
-from storygpt.teach import (PROOF_KINDS, describe_prompt, false_names, finish, join_parts, make_spec, parse_description,
-                            parse_story, part_request, write_prompt, wrong_hero)
+from storygpt.teach import (PROOF_KINDS, RULES, TWISTS, describe_prompt, false_names, finish, join_parts, make_open_spec,
+                            make_spec, open_prompt, parse_description, parse_open, parse_story, part_request,
+                            write_prompt, wrong_hero)
 
 STORY = ("Mia had a red kite. She took the kite to the hill behind her house, because the wind was strong there. "
          "The kite went up and up, and Mia laughed.\n\nThen the string broke. The red kite flew over the trees and "
@@ -150,6 +151,86 @@ class SpecTests(unittest.TestCase):
             events, parts = parse_description(answer, example.partition("STORY:")[2].partition("EVENTS:")[0])
             self.assertEqual(len(parts), 4)
             self.assertIn(len(events), (4, 5, 6))
+
+
+PLAN = "PLAN:\n- Mia flies her red kite\n- The string breaks\n- A bird leads Mia to a tree\n- Mia gets the kite back\n"
+
+
+def open_spec(**demands):
+    spec = make_open_spec(random.Random(0))
+    return spec | {"name": "Mia", "demands": " ".join(demands.get("text", ["Make it 100 to 200 words."])),
+                   "constraints": {"word_min": 100, "word_max": 200, "required_terms": [], "exact_term_counts": {},
+                                   "forbidden_terms": []} | demands.get("constraints", {})}
+
+
+def open_answer(premise="Mia loses her kite on a windy day, and only a bird can help her find it.", story=STORY):
+    return f"REQUEST: {premise}\n{PLAN}STORY:\n{story}"
+
+
+class OpenTests(unittest.TestCase):
+    """The helper writes the request itself. Code adds the demands it can check, and keeps only true pairs."""
+
+    def test_specs_vary_and_their_demands_read_the_same_in_the_app(self):
+        specs = [make_open_spec(random.Random(seed)) for seed in range(3000)]
+        self.assertGreater(len({tuple(spec["seeds"]) for spec in specs}), 2500)
+        self.assertGreater(len({spec["voice"] for spec in specs}), 6)
+        self.assertEqual({spec["twist"] for spec in specs} - {None}, set(TWISTS))
+        kinds = set()
+        for spec in specs:
+            read = constraints_from_request("Write a story about a kite. " + spec["demands"])
+            wanted = spec["constraints"]
+            kinds |= {key for key, value in wanted.items() if value}
+            self.assertEqual((read["word_min"], read["word_max"]), (wanted["word_min"], wanted["word_max"]), spec["demands"])
+            self.assertEqual(sorted(read["required_terms"]), sorted(wanted["required_terms"]), spec["demands"])
+            self.assertEqual(read["exact_term_counts"], wanted["exact_term_counts"], spec["demands"])
+            self.assertEqual(sorted(read["forbidden_terms"]), sorted(wanted["forbidden_terms"]), spec["demands"])
+            self.assertEqual(read.get("paragraph_count"), wanted.get("paragraph_count"), spec["demands"])
+            self.assertTrue(80 <= wanted["word_min"] < wanted["word_max"] <= 250)
+        self.assertEqual(kinds, {"word_min", "word_max", "required_terms", "exact_term_counts", "forbidden_terms",
+                                 "paragraph_count"})
+
+    def test_the_old_rules_are_kept_and_the_failed_kinds_are_added(self):
+        self.assertLessEqual(set(RULES), set(TWISTS))
+        self.assertGreaterEqual(len(TWISTS), len(RULES) + 8)
+
+    def test_every_ingredient_reaches_the_prompt(self):
+        for seed in range(300):
+            spec = make_open_spec(random.Random(seed))
+            prompt = open_prompt(spec)
+            for value in (*spec["seeds"], spec["voice"], spec["demands"], *([spec["twist"]] if spec["twist"] else []),
+                          *([spec["name"]] if spec["name"] else [])):
+                self.assertIn(value, prompt)
+
+    def test_a_good_answer_gives_the_full_request_plan_and_story(self):
+        spec = open_spec(text=['Use "oak tree".', "Make it 100 to 200 words."],
+                         constraints={"required_terms": ["oak tree"]})
+        got = parse_open(open_answer(), spec)
+        self.assertEqual(got["request"], 'Mia loses her kite on a windy day, and only a bird can help her find it. '
+                                         'Use "oak tree". Make it 100 to 200 words.')
+        self.assertEqual(got["plan"], ["Mia flies her red kite", "The string breaks", "A bird leads Mia to a tree",
+                                       "Mia gets the kite back"])
+        self.assertEqual(got["story"], STORY)
+        self.assertTrue(check_story(STORY, constraints_from_request(got["request"]))["passed"])
+
+    def test_answers_that_break_a_demand_are_refused(self):
+        cases = {
+            "the story misses a word": (open_spec(text=['Use "lantern".', "Make it 100 to 200 words."],
+                                                  constraints={"required_terms": ["lantern"]}), open_answer()),
+            "the story uses a forbidden word": (open_spec(text=['Do not use the word "kite".', "Make it 100 to 200 words."],
+                                                          constraints={"forbidden_terms": ["kite"]}), open_answer()),
+            "a wrong count": (open_spec(text=['Use "kite" exactly twice.', "Make it 100 to 200 words."],
+                                        constraints={"required_terms": ["kite"], "exact_term_counts": {"kite": 2}}), open_answer()),
+            "too long": (open_spec(text=["Make it 80 to 120 words."], constraints={"word_min": 80, "word_max": 120}), open_answer()),
+            "no name in the request": (open_spec(), open_answer(premise="A girl loses her kite on a windy day.")),
+            "the premise changes the demands": (open_spec(), open_answer(premise='Mia loses her kite. Use "bird" in it.')),
+            "the premise states a length": (open_spec(), open_answer(premise="Mia loses her kite. Keep it to 50 words.")),
+            "no plan": (open_spec(), f"REQUEST: Mia loses her kite.\nSTORY:\n{STORY}"),
+            "no story": (open_spec(), f"REQUEST: Mia loses her kite.\n{PLAN}STORY:\n"),
+            "a premise that is too short": (open_spec(), open_answer(premise="Mia.")),
+        }
+        for name, (spec, answer) in cases.items():
+            with self.subTest(name):
+                self.assertIsNone(parse_open(answer, spec))
 
 
 if __name__ == "__main__":
