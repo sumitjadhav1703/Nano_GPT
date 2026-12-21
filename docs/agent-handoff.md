@@ -14,27 +14,33 @@ Keep the sealed requests closed. Ask Sumit before merging to main, changing the
 public demo, opening the sealed requests or starting a second long run.
 ```
 
-## Resume point, 22 December 2026, after step 5
+## Resume point, 22 December 2026, after the second plan's step 3
 
-**The small training test failed its gate, so the approved plan stopped there.** Do not run the main fine-tune and do not spend GPU quota until Sumit chooses the next step. The public demo, `main` and the 120 sealed requests are unchanged. The 120 fresh requests are still unread.
+**The second plan stopped at its gate.** Do not spend GPU quota until Sumit chooses the next step. The public demo, `main` and the 120 sealed requests are unchanged. The 120 fresh requests are still unread.
 
-| Model | Passed of 60 tuning requests |
+| Model, on the 60 tuning requests | Passed |
 |---|---:|
-| Current | 2 |
-| Story only | 3 |
-| Plan, then story | 2 |
+| Own 33M model, story only (first plan) | 3 |
+| Own 33M model, with copying swaps | 3 |
+| SmolLM2-135M, fine-tuned (not from scratch) | 1 |
+| SmolLM2-360M, fine-tuned (not from scratch) | 1 |
+| SmolLM2-360M, untouched | 1 |
+| Real stories | 11 of 12 |
 
-The evidence is in the [run record](version-2.md#small-training-test-22-december-2026). In short:
+The evidence is in the [run record](version-2.md#ready-made-models-and-copying-test-22-december-2026). In short:
 
-- The helper's stories are good: 36 of 40 pass.
-- The model hardly copies unfamiliar words from the request.
-- A ready-made plan does not clearly help, so writing is the weak part.
+- The copying swaps worked as a skill: the model finished invented words with a probability of 0.76, up from 0.14. But the stories did not get better.
+- Fine-tuning taught both SmolLM2 models the length and the requested words, not plots or details.
+- Models of 360M parameters or fewer do not follow these requests. The 14B helper does.
 
 ### Proposed next step, waiting for Sumit
 
-A copying test of about 1 GPU hour. Code replaces names and nouns with rare or invented words, the same way in the request and its story, so the model must read the request. Measure copying with `artifacts/storygpt-v2/copying.py`, then repeat the blind review on the tuning requests. If copying improves but stories stay weak, the next proposal is a deeper model trained on such data after 26 December. That is a second long run and needs its own approval.
+Try a larger ready-made model, Qwen3-1.7B (Apache 2.0), before the quota resets on 26 December:
 
-Nothing is running that matters. The queued job `storygpt-v2-teacher-tpu` is no longer needed. Leave it alone.
+1. Write 60 stories with the untouched model on the Mac. This needs no GPU, but it needs approval to download about 3.4 GB.
+2. If it does better than the 360M, fine-tune it with LoRA on a Kaggle T4 for about 2 GPU hours. Then run the same blind review.
+
+The new code is `storygpt/ready.py`, `storygpt/copying.py` and `cloud/finetune_ready.py`. The private story files are in `artifacts/storygpt-v2/review-5-stories/`.
 
 ### Rules that are easy to miss
 
@@ -43,7 +49,7 @@ Nothing is running that matters. The queued job `storygpt-v2-teacher-tpu` is no 
 - `artifacts/storygpt-v2/fresh-1/tuning.json` is for choosing settings, never for training.
 - The automatic checks cover length, words and paragraphs only. 42 of 60 automatic passes is not a pass rate.
 - The GPU test suite is longer now. `cloud/planted.py` allows 1,200 seconds per bug and counts a timeout as caught, so check that limit before using it again.
-- 12.5 GPU hours and 20 TPU hours were left after the small test. Both quotas reset on 26 December.
+- About 11.4 GPU hours and 20 TPU hours were left on 22 December. Both quotas reset on 26 December, and unused hours are lost.
 - Give every job a new folder. `cloud/render.py` refuses one that already holds results.
 
 ## Where private evidence lives

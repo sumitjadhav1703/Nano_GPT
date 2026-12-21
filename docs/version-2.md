@@ -170,6 +170,42 @@ Two separate reviewers scored 77 shuffled items: 60 single attempts, 2 stories w
 - Cached generation matches full scoring within 0.00002.
 - On 40 validation stories per group, the right request lowers the TinyStories loss from 0.928 to 0.783 nats per token for plots, but only from 0.976 to 0.953 for required words.
 
+### Ready-made models and copying test, 22 December 2026
+
+**Result: both gates failed, so the plan stopped before writing more helper stories.** The ready-made model needed 9 of 60 and passed 1. The copying model passed 3, the same as the story-only model.
+
+The ready-made models are SmolLM2-135M-Instruct and SmolLM2-360M-Instruct (Apache 2.0, pinned revisions and hashes in `artifacts/storygpt-v2/ready-test-1/job.json`). **They were not trained from scratch.** Job `storygpt-v2-ready-test` fine-tuned each on one T4 for 1,274 steps, which is 3 passes over 6,974 helper stories with code-made requests, learning only the story (`storygpt/ready.py`). Held-out story loss fell to 1.340 (135M) and from 1.642 to 1.177 (360M). Both exited with code 0, and all 15 files match the receipt.
+
+Job `storygpt-v2-copy-test` repeated the story-only small test with one change: code swapped names and nouns for invented words, the same way in the request and its story (`storygpt/copying.py`), in half or all of the new stories. Old-data validation loss stayed at 1.3327 (half) and 1.3319 (all), below the 1.36 limit. All 17 files match the receipt.
+
+| Copying, from `artifacts/storygpt-v2/copying.py` | Story only | Copy half | Copy all |
+|---|---:|---:|---:|
+| Invented words, rest of word | 0.14 | 0.76 | 0.77 |
+| Unusual real words, rest of word | 0.88 | 1.00 | 1.00 |
+| Rare requested words that reach the story | 12 of 27 | 15 of 27 | not written |
+
+So the swaps taught the model to copy a word once it has started it. That met the 0.5 target, but rare requested words still reached only 56% of stories, short of the 70% target.
+
+Two new reviewers scored 252 shuffled items and agreed on 245. The 12 real stories passed 11, so the reviewers were not too harsh. A pass needs both reviewers and the automatic checks.
+
+| Source | Automatic checks | Pass | Full adherence, I / J | Full resolution, I / J |
+|---|---:|---:|---:|---:|
+| Real validation stories | – | 11 of 12 | 11 / 11 | 11 / 11 |
+| SmolLM2-360M, untouched | 12 of 60 | 1 of 60 | 14 / 11 | 4 / 2 |
+| SmolLM2-135M, fine-tuned | 45 of 60 | 1 of 60 | 4 / 5 | 4 / 1 |
+| SmolLM2-360M, fine-tuned | 44 of 60 | 1 of 60 | 14 / 12 | 13 / 8 |
+| Own model, copy half | 46 of 60 | 3 of 60 | 11 / 6 | 15 / 9 |
+
+What the reviewers saw most:
+
+- A required plot turn, word count or paragraph count is missing.
+- The premise is swapped. A named child becomes the piglet, or a bottle replaces the typewriter.
+- The untouched 360M writes about 280 words and is cut off.
+
+Fine-tuning fixed length, but not plots or details. The fine-tuned models also lost some requested words that the untouched 360M kept, such as "wobble", "clue" and "typewriter".
+
+Scores are frozen in `artifacts/storygpt-v2/review-5/frozen.sha256`. About 11.4 GPU hours were left afterwards, until the reset on 26 December.
+
 ### Small training test, 22 December 2026
 
 **Result: the gate failed.** It needed 9 of 60 and a clear gain. No main fine-tune ran.
