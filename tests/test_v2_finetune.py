@@ -40,7 +40,7 @@ def answers():
                                             "rule": f"Untrue idea {number} must be out.", "ending": "Unsure must be out."}})
         else:
             word = next(word for word in ("kite", "drum", "basket", "bottle", "candle", "river") if f" {word}" in story)
-            rows.append(common | {"kind": "write", "story": story, "spec": {"terms": [word]},
+            rows.append(common | {"kind": "write", "story": story, "spec": {"who": "a wise owl", "terms": [word]},
                                   "fits": {"about": .99, "ending": .99},
                                   "parts": {"about": f"new idea {number} please", "ending": f"End {number} must be good."}})
     return rows
@@ -69,6 +69,7 @@ class AcceptedTests(unittest.TestCase):
                 ("request", [self.write | {"fits": {"about": None, "ending": 1}}], {}),
                 ("request", [self.write | {"parts": self.write["parts"] | {"about": "a boy named Omar"}}], {}),
                 ("request", [self.write | {"parts": self.write["parts"] | {"about": "a zebra with an umbrella"}}], {}),
+                ("request", [self.write | {"parts": self.write["parts"] | {"about": "a boy who finds a kite"}}], {}),
                 ("near_duplicate_of_validation", [self.write], {"held_out": [story.replace("red", "blue")]}),
                 ("dropped", [self.write], {"dropped": {"item-0"}}),
                 ("form", [{"id": "x", "kind": "write", "failed": "form"}], {}),

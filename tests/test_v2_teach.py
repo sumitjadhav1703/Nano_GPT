@@ -8,7 +8,7 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from storygpt.checks import check_story, constraints_from_request
 from storygpt.teach import (PROOF_KINDS, describe_prompt, false_names, finish, join_parts, make_spec, parse_description,
-                            parse_story, part_request, write_prompt)
+                            parse_story, part_request, write_prompt, wrong_hero)
 
 STORY = ("Mia had a red kite. She took the kite to the hill behind her house, because the wind was strong there. "
          "The kite went up and up, and Mia laughed.\n\nThen the string broke. The red kite flew over the trees and "
@@ -44,6 +44,16 @@ class ParseTests(unittest.TestCase):
                 self.assertEqual(parse_description(description(**{name: text}), STORY)[1],
                                  {key: value for key, value in PARTS.items() if key != name})
         self.assertIsNone(parse_description(description(about="x", start="x"), STORY))
+
+    def test_the_hero_must_be_the_one_the_code_picked(self):
+        for about, who, wrong in (("a boy who grows a plant", "a patient beetle named Rufus", True),
+                                  ("a Girl who mends an apron", "an icy cat named Zuri", True),
+                                  ("a duck who helps a boy", "a good duck named Sean", False),
+                                  ("a girl who finds a telescope", "a shiny girl", False),
+                                  ("a bus driver and a child", "a shy bus driver named Tom", False),
+                                  ("a kidney bean's trip", "a round bean", False)):
+            with self.subTest(about):
+                self.assertEqual(wrong_hero(about, who), wrong)
 
     def test_a_rule_needs_a_proof_that_stands_in_the_story(self):
         for proof, good in (("mia looked in the bushes", False), ("Mia  looked in the bushes and behind the shed", True),

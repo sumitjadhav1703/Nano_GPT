@@ -22,7 +22,7 @@ import numpy as np
 from .data import BATCH, ROW, SCHEMA, Embargo, NearMatches, file_record, story_key, write_rows
 from .generate import MAX_PLAN_TOKENS, MAX_REQUEST_TOKENS, PLAN
 from .requests import build_example
-from .teach import false_names, finish, join_parts
+from .teach import false_names, finish, join_parts, wrong_hero
 from .tokenizer import END, STORY, StoryTokenizer
 
 FORMS = ("story", "plan")
@@ -45,7 +45,8 @@ def accepted(rows, fit, near, embargo, dropped=frozenset()):
             continue
         story, written = row["story"], row["kind"] == "write"
         parts = {name: text for name, text in row["parts"].items() if (row["fits"][name] or 0) >= fit
-                 and not false_names(text, story) and not embargo.hits(text, story)}
+                 and not false_names(text, story) and not embargo.hits(text, story)
+                 and not (written and name == "about" and wrong_hero(text, row["spec"]["who"]))}
         if not parts.keys() & {"about", "start"}:
             reasons["request"] += 1
         elif written and near.matches(story):

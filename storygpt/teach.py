@@ -248,6 +248,12 @@ def false_names(request, story):
         re.findall(r"[A-Z][a-z]+", story))
 
 
+def wrong_hero(about, who):
+    """Whether the line speaks of a boy, girl, man, woman or child although the code picked another main character."""
+    words = set(re.findall(r"[a-z]+", about.lower()))
+    return bool(words & {"boy", "girl", "man", "woman", "child", "kid"}) and who.split(" named ")[0].split()[-1] not in words
+
+
 def finish(request, story, rng, terms=()):
     """Add demands that code can prove. Returns the full request and its claims.
 
