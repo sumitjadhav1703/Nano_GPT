@@ -1,0 +1,389 @@
+# Version 2: a modern story model, trained from scratch
+
+Version 2 takes an English request and writes a complete 100–200 word story. It replaces the version 1 model, tokenizer, data and training recipe. [Version 1](version-1.md) explains why. The [story quality research](story-quality-research.md) has the evidence behind the change of direction.
+
+## Task list
+
+| Step | State |
+|---|---|
+| 1. Document version 1 | Done |
+| 2. Write `storygpt/`: model, trainer, generation, tokenizer, requests, data | Done |
+| 3. Hard tests | Done |
+| 4. Plant bugs to prove the tests catch them | Done |
+| 5. Build and verify the data on Kaggle CPU | Done |
+| 6. Rehearse on two T4s: cloud tests, speed, kill and resume, learning rate | Done |
+| 7. One 8.5-hour training run | Done in 7.95 hours |
+| 8. Blind review on the 60 development requests | Done: 2 of 60 passed, below the milestone of 30 |
+| 9. Request-following fine-tunes, copying test, ready-made SmolLM2 | Done: at most 3 of 60 passed |
+| 10. [Research and new plan](improvement-research.md): fresh test set, size ladder, varied data, LoRA, DPO | In progress |
+
+The long run starts only after steps 3 to 6 pass. Merging to `main`, changing the public demo, opening the 120 sealed requests and starting a second long run each need Sumit's approval.
+
+## Decisions
+
+| Choice | Decision | Evidence |
+|---|---|---|
+| Size | 33,238,784 parameters: width 512, 10 layers, 8 heads, SwiGLU hidden 1,344, context 512 | Published coherence is 75.0 at 5M, 77.0 at 11M, 85.5 at 30M and 85.7 at 35M ([SimpleStories](https://huggingface.co/SimpleStories/SimpleStories-1.25M)) |
+| Design | Pre-norm RMSNorm, RoPE, SwiGLU, QK-norm, tied embeddings, no bias, no dropout | The Qwen3 design, which gives an official implementation to test against |
+| Attention | `scaled_dot_product_attention(is_causal=True)` | PyTorch's FlashAttention kernel needs compute capability 8.0 and a T4 has 7.5, so PyTorch uses its memory-efficient kernel. This changes speed, not quality |
+| Tokenizer | Cased byte-level BPE with 4,096 entries | All 256 bytes are in the vocabulary, so every input can be encoded |
+| Optimizer | AdamW, betas 0.9 and 0.95, weight decay 0.1 on matrices, clip 1.0, warmup then cosine decay | A 42M model used this recipe on one free T4 ([report](https://github.com/priyanshusharan-cmd/babygpt/blob/HEAD/reports/babygpt_42m.md)). Our rehearsal picks the peak rate |
+| Data | TinyStories V2 (GPT-4 only) with summaries, plus about 15% SimpleStories | The older TinyStories file mixes in GPT-3.5 stories that its card calls lesser quality |
+
+Skipped: Muon, multi-token prediction, grouped-query attention and value embeddings. None has solid evidence of a gain at this size and training length.
+
+## Contracts
+
+### Tokens and rows
+
+| ID | Token |
+|---:|---|
+| 0 | `<\|pad\|>` |
+| 1 | `<\|request\|>` |
+| 2 | `<\|story\|>` |
+| 3 | `<\|end\|>` |
+
+- With a request, a document is `1 request 2 story 3`. Without one, it is `2 story 3`.
+- The user's text is always encoded as plain text. It can never produce IDs 0 to 3.
+- A row holds 513 `uint16` tokens. Whole documents are packed into it and the tail is filled with 0. A document is never split.
+- Inputs are `row[:-1]` and targets are `row[1:]`. Targets equal to 0 are ignored. Every other target counts, including request tokens.
+
+### Data folder
+
+```text
+manifest.json          schema "storygpt-data-v1", sources, revisions, counts, SHA-256 of every file
+tokenizer.json         Hugging Face tokenizers format
+train-0.bin ...        one file per pass, each with new requests, names and order
+val-tiny.bin           packed validation rows per source
+val-simple.bin
+val-tiny.jsonl         request, story and claims for each validation document
+val-simple.jsonl
+```
+
+`manifest["files"][name]` has `sha256`, and for `.bin` files also `rows`, `target_tokens` and `text_bytes`. The trainer checks every hash before the first step.
+
+### Python interfaces
+
+```python
+# storygpt/model.py
+Config(vocab_size=4096, context=512, width=512, layers=10, heads=8, hidden=1344,
+       rope_theta=10000.0, norm_eps=1e-6)            # frozen dataclass
+StoryGPT(config).forward(tokens, cache=None)         # logits, shape (batch, length, vocab)
+summed_loss(model, rows)                             # (sum of cross entropy, number of targets)
+
+# storygpt/tokenizer.py
+PAD, REQUEST, STORY, END = 0, 1, 2, 3
+train_tokenizer(texts, vocab_size=4096); StoryTokenizer.load(path); .save(path)
+.encode(text) -> list[int]; .decode(ids) -> str
+.document(story, request=None) -> list[int]; .prompt(request=None) -> list[int]
+
+# storygpt/requests.py
+build_example(story, rng, summary=None, held_out=False) -> Example(request, story, claims)
+swap_name(text, old, new) -> str
+
+# storygpt/generate.py
+Sampler(temperature=0.8, top_p=0.95)
+generate(model, tokenizer, request, sampler, seed, samples=1, max_new_tokens=400) -> list[Generation]
+Generation(text, tokens, stop_reason)                # stop_reason is "end" or "length"
+```
+
+## Rules
+
+- Optimizer steps run only on free cloud CUDA GPUs, including in tests. Gradient-only checks may run on the Mac.
+- The trainer exits before doing anything when CUDA is missing.
+- Version 1 code, weights and the five lecture files stay as they are.
+- Data, weights, sealed requests, the embargo and answer keys stay private under `artifacts/`.
+
+## Run record
+
+No long run has started.
+
+### GPU tests 1, 20 December 2026
+
+Job [`storygpt-v2-gpu-tests`](https://www.kaggle.com/code/sumit1703/storygpt-v2-gpu-tests), two T4s, 406 seconds. All 10 tests passed: learning one batch, fp16 overflow recovery, fp16 and compiled agreement with fp32, two GPUs against one, stop and resume, kill during a checkpoint write, a damaged checkpoint, the wall clock, SIGTERM, and an abort that ends both ranks.
+
+### Independent hard testing, 20 December 2026
+
+A tester who wrote none of the code added 18 tests. Each one failed on a deliberately broken version first. The tester decoded 7,945,494 packed documents and judged 650,537 requests with a separate checker: no false length, paragraph count, quoted word or exact count. Four bugs were found and fixed:
+
+| Bug | Effect | Fix |
+|---|---|---|
+| A stuck GPU monitor raised an error | A finished run could lose its receipt and output | Kill the monitor and go on |
+| No time limit around the trainer | A hang would run until Kaggle's timeout | Every arm needs `wall-seconds`, and a stuck arm is stopped and killed |
+| Curly quotes and accents reached the model unchanged | The model never saw those tokens in training | `generate` cleans requests the same way as the training data |
+| The request reader turned "no less than 150" and "do not use" around | Retries would reject good stories | Rewritten reader. It wrongly rejects 3 of 52,484 true training pairs, plus 6 stories that really are repetitive |
+
+### Planted bugs, 20 December 2026
+
+A third agent planted bugs one at a time without looking at the tests first.
+
+| Planted by hand | Planted | Caught by the earlier tests | Caught now |
+|---|---:|---:|---:|
+| Critical | 70 | 55 | 70 |
+| Normal | 36 | 29 | 36 |
+
+The weak places were the weight update, the cloud scripts and parts of the data build. `tests/test_v2_planted.py` closes them with 32 tests. Automatic mutation of six files caught 341 of 484 sampled changes before and 400 after. The agent read the 143 survivors: about 83 change nothing that matters, and 59 of the 60 real gaps are now closed. The last one miscounts a statistic.
+
+Four more small bugs were noticed. Three are fixed: "1,000 words" read as "000 words", an acute accent used as an apostrophe, and missing time limits in the rehearsal. One stays: a story that starts "There was a dog. His name was Rex." loses the description in its request, which stays true.
+
+### Rehearsal 1, 20 December 2026
+
+Job [`storygpt-v2-rehearsal`](https://www.kaggle.com/code/sumit1703/storygpt-v2-rehearsal), two T4s, 1,715 seconds, real data and the real model.
+
+| Measurement | Result |
+|---|---:|
+| GPU tests | 10 of 10 passed |
+| Speed, 64 rows per forward pass | 99,509 target tokens per second |
+| Speed, 32 rows per forward pass | 99,338 target tokens per second |
+| Peak memory, 64 rows | 9.0 GB of 15 GB |
+| Highest temperature | 83 °C |
+
+The kill drill stopped a run at step 250 and resumed it from step 237. It missed its first limit of 0.02 with a loss gap of 0.0207. That gap came at steps 51 to 100, before the kill: two equal runs on a T4 drift apart by rounding. After the resume the largest gap was 0.0139. The drill now compares the two, and the GPU tests prove exact resume in deterministic mode.
+
+### Planted bugs on the GPU, 20 December 2026
+
+Job [`storygpt-v2-planted`](https://www.kaggle.com/code/sumit1703/storygpt-v2-planted) ran the GPU tests against 8 planted bugs. Seven were caught, including training without gradient exchange between the GPUs. The eighth replaces the hard exit after an error with a normal one. The tests show that both ranks still stop with an error, so it does no harm here.
+
+### Blind review 1, 21 December 2026
+
+**2 of 60 development requests passed. The first milestone is 30.** The single-attempt result and the result with up to 8 attempts are the same.
+
+Job [`storygpt-v2-stories`](https://www.kaggle.com/code/sumit1703/storygpt-v2-stories) first compared four temperatures at top-p 0.95 on 200 validation requests with 8 attempts each. Automatic passes were 151 at 0.6, **159 at 0.7**, 146 at 0.8 and 151 at 1.0. It then wrote the development stories at 0.7.
+
+| Measure, single attempt, of 60 | Result |
+|---|---:|
+| Finished, and 100 to 200 words | 60 |
+| Automatic checks passed | 46 |
+| Full adherence, reviewer A / B | 5 / 5 |
+| Full resolution, reviewer A / B | 13 / 11 |
+| Full pass from both reviewers | 2 |
+| Severe repetition | 2 |
+
+Two separate reviewers scored 77 shuffled items: 60 single attempts, 2 stories where a retry was chosen, and 15 real validation stories. Both passed 12 of the 15 real stories, so the review can recognise a good story. They agreed on the pass decision for 76 of 77 items. Both reviewers are the same kind of AI model, so their agreement is weaker evidence than two people would give. The scores were frozen before the key was opened.
+
+| File | SHA-256 |
+|---|---|
+| `scores-a.csv` | `dbb4b5373cf55734e671aa65d265e98ad9279740162176d7998faaf9f2bd9bec` |
+| `scores-b.csv` | `8794a475a5efaa8c99fe1ac2db0c0cf1f5e5343cb50bcebde7ee13011a1ec8ef` |
+
+**Main failure:** the model writes fluent stories on the topic but drops what the request asks to happen. Checks for a hidden bug found none:
+
+- In 1,500 sampled rows per pass, about 2,600 requests each, requests share 46% of their content words with their own story and 7% with another story, in all five passes.
+- Cached generation matches full scoring within 0.00002.
+- On 40 validation stories per group, the right request lowers the TinyStories loss from 0.928 to 0.783 nats per token for plots, but only from 0.976 to 0.953 for required words.
+
+### Ready-made models and copying test, 22 December 2026
+
+**Result: both gates failed, so the plan stopped before writing more helper stories.** The ready-made model needed 9 of 60 and passed 1. The copying model passed 3, the same as the story-only model.
+
+The ready-made models are SmolLM2-135M-Instruct and SmolLM2-360M-Instruct (Apache 2.0, pinned revisions and hashes in `artifacts/storygpt-v2/ready-test-1/job.json`). **They were not trained from scratch.** Job `storygpt-v2-ready-test` fine-tuned each on one T4 for 1,274 steps, which is 3 passes over 6,974 helper stories with code-made requests, learning only the story (`storygpt/ready.py`). Held-out story loss fell to 1.340 (135M) and from 1.642 to 1.177 (360M). Both exited with code 0, and all 15 files match the receipt.
+
+Job `storygpt-v2-copy-test` repeated the story-only small test with one change: code swapped names and nouns for invented words, the same way in the request and its story (`storygpt/copying.py`), in half or all of the new stories. Old-data validation loss stayed at 1.3327 (half) and 1.3319 (all), below the 1.36 limit. All 17 files match the receipt.
+
+| Copying, from `artifacts/storygpt-v2/copying.py` | Story only | Copy half | Copy all |
+|---|---:|---:|---:|
+| Invented words, rest of word | 0.14 | 0.76 | 0.77 |
+| Unusual real words, rest of word | 0.88 | 1.00 | 1.00 |
+| Rare requested words that reach the story | 12 of 27 | 15 of 27 | not written |
+
+So the swaps taught the model to copy a word once it has started it. That met the 0.5 target, but rare requested words still reached only 56% of stories, short of the 70% target.
+
+Two new reviewers scored 252 shuffled items and agreed on 245. The 12 real stories passed 11, so the reviewers were not too harsh. A pass needs both reviewers and the automatic checks.
+
+| Source | Automatic checks | Pass | Full adherence, I / J | Full resolution, I / J |
+|---|---:|---:|---:|---:|
+| Real validation stories | – | 11 of 12 | 11 / 11 | 11 / 11 |
+| SmolLM2-360M, untouched | 12 of 60 | 1 of 60 | 14 / 11 | 4 / 2 |
+| SmolLM2-135M, fine-tuned | 45 of 60 | 1 of 60 | 4 / 5 | 4 / 1 |
+| SmolLM2-360M, fine-tuned | 44 of 60 | 1 of 60 | 14 / 12 | 13 / 8 |
+| Own model, copy half | 46 of 60 | 3 of 60 | 11 / 6 | 15 / 9 |
+
+What the reviewers saw most:
+
+- A required plot turn, word count or paragraph count is missing.
+- The premise is swapped. A named child becomes the piglet, or a bottle replaces the typewriter.
+- The untouched 360M writes about 280 words and is cut off.
+
+Fine-tuning fixed length, but not plots or details. The fine-tuned models also lost some requested words that the untouched 360M kept, such as "wobble", "clue" and "typewriter".
+
+Scores are frozen in `artifacts/storygpt-v2/review-5/frozen.sha256`. About 11.4 GPU hours were left afterwards, until the reset on 26 December.
+
+### Small training test, 22 December 2026
+
+**Result: the gate failed.** It needed 9 of 60 and a clear gain. No main fine-tune ran.
+
+Job `storygpt-v2-small-test`, one T4 per arm, 0.34 GPU hours, starting from the finished model at a peak rate of 2e-4. Both arms finished with exit code 0, and all 17 files match the receipt. The review uses `model-last.pt`. Mean validation loss on the old data rose from 1.3068 to 1.3317 (story) and 1.3318 (plan).
+
+Guidance was chosen by automatic checks on the requests' own seeds: 1.25 for both arms, 1.5 for the current model. The review used other seeds. Two new reviewers scored 192 shuffled items and agreed on 190. A pass needs both reviewers and the automatic checks.
+
+| Source | Pass | Full adherence, E / F | Full resolution, E / F |
+|---|---:|---:|---:|
+| Real validation stories | 12 of 12 | 12 / 12 | 12 / 12 |
+| Current model | 2 of 60 | 14 / 10 | 7 / 6 |
+| Story only | 3 of 60 | 12 / 10 | 15 / 10 |
+| Plan, then story | 2 of 60 | 9 / 9 | 9 / 9 |
+
+#### Why it failed
+
+These checks used only the CPU and no training.
+
+**1. The training data is good. The writing is not.** Two more reviewers scored 160 items for 40 held-out requests of the trained kind and agreed on 157. Automatic checks are not part of these numbers.
+
+| Source | Both reviewers pass | 95% range |
+|---|---:|---:|
+| The helper's own stories | 36 of 40 | 77–96% |
+| Story only | 7 of 40 | 9–32% |
+| Plan, then story | 4 of 40 | 4–23% |
+| Plan arm with the helper's plan | 7 of 40 | 9–32% |
+
+A ready-made plan does not clearly help, so planning is not the main problem.
+
+**2. The model can hardly copy an unfamiliar word.** It was given a request about a word and the first piece of that word in the story. The table shows the mean probability of the remaining pieces.
+
+| Words | Current | Story | Plan |
+|---|---:|---:|---:|
+| 6 invented words, such as "mopkin" | 0.07 | 0.14 | 0.12 |
+| 9 unusual words with several pieces | 0.81 | 0.88 | 0.83 |
+
+In the review, quoted words and names from the request that are common in training reached 22 of 24 stories. Rarer ones reached 33 of 81. A skunk became a snail and a tambourine became a microphone. The likely reason is that the training stories reuse a small set of names and nouns, so the model never had to learn copying. That reason is not tested yet.
+
+**3. Open requests are harder still.** The story arm passed 7 of 40 on the trained kind and 3 of 60 on the tuning requests. The first number leaves out the automatic checks, so the gap is partly a different rule.
+
+| Frozen file | SHA-256 |
+|---|---|
+| `review-3/scores-e.csv` | `2ccc5e889a9c96083a36f762cdf101e8adb5ca6b3f0cf933e5475724a2cc68a9` |
+| `review-3/scores-f.csv` | `58e1664a6f54399518ba0c48cb034d4f1c181356455642b7ec2f7433e5649a8e` |
+| `review-4/scores-g.csv` | `4829a10502d9686379d75dfd814498b867954e91d85644d85dffdf86b12a2291` |
+| `review-4/scores-h.csv` | `cd9ac6affeb2009166cbb89bebf517ab2afd676e084282ebbd7dd2eb8272753f` |
+
+All reviewers are the same kind of AI model, so the limits of review 1 apply.
+
+### Fine-tuning data 1, 22 December 2026
+
+Version 4 of `storygpt-v2-teacher` finished all 8,000 tasks in 10,767 seconds. The CPU job `storygpt-v2-finetune-data` then built both forms. Every file matches its receipt.
+
+| Item | Value |
+|---|---:|
+| Usable stories: new / ours | 3,104 / 3,870 |
+| Left out: too close to a test request | 18 |
+| Left out: length, form or request | 1,008 |
+| Exact-word stories per pass | 7,000 |
+| Passes, each with fresh wording | 8 |
+| Share of old rows | 50% |
+| Target tokens, story form / plan form | 49,789,444 / 54,212,159 |
+
+All 30 pairs in a new random sample were true. The leak check found 232 of 240 planted near-copies of the test requests, so it can miss a few.
+
+| Form | Manifest SHA-256 |
+|---|---|
+| Story | `753e8dcaa3386b8a775ee5f1299dc7fa6bcf1e16812f7f436fe9c5d3beb2673e` |
+| Plan | `2ada5b6a1927a4c7163b67e47a941db8b43fc3af1b5edaa85a0744ad3b3ba880` |
+
+### Helper trials, 21 December 2026
+
+A larger open model writes and describes stories for the fine-tuning data. All trials are versions of the private job `storygpt-v2-teacher`.
+
+| Trial | Result |
+|---|---|
+| `teacher-1`: Qwen3-4B and 8B, vLLM 0.10.2 | Killed at the time limit after 512 of 1,209 tasks per model. About 24 written tokens per second. 1 of 125 new stories usable per model |
+| `teacher-3`: Qwen3-8B-AWQ, vLLM 0.32.0 | 174 tokens per second per T4. 23 of 130 new stories usable |
+| `teacher-3`: Qwen3-14B-AWQ, vLLM 0.32.0 | 118 tokens per second per T4. 103 of 130 new stories usable. **Chosen** |
+| `teacher-4`: Qwen3-14B-AWQ, new prompt | 220 tasks in 292 seconds on two T4s, without setup. 89 of 110 new stories usable |
+
+- **Reading 1:** the primary agent read 100 random pairs from `teacher-3`. About 92 were fully true, so the gate of 95 failed. Most false lines were plot rules that the story did not support. The helper's own check rated them almost certainly true.
+- **Fix:** the helper must first copy a sentence of the story as proof. Code drops the rule when that sentence is not in the story.
+- **Reading 2:** 100 random pairs from `teacher-4`. 4 were untrue and 1 was borderline, so 95 or 96 were true and the gate passed narrowly.
+- **After reading 2:** 11 of 89 new stories had a line that called another main character, such as a beetle, a boy or girl. Code now drops these lines, because it knows which character it picked.
+- One agent read both samples, so the counts depend on one judgement. The gate is about true requests. Some helper stories still contain weak logic.
+
+The check for sensible stories passed almost everything, so it was removed.
+
+### Guidance, 21 December 2026
+
+Automatic checks only, on the 60 tuning requests with the finished model. They cover length, words and paragraphs, so they are not a pass rate.
+
+| Strength | Without a neutral request | With "Write a story." |
+|---|---:|---:|
+| None | 35 | |
+| 1.25 | 37 | 41 |
+| 1.5 | **42** | 42 |
+| 2 | 40 | 36 |
+
+The current model uses 1.5 without a neutral request. GPU tests 2 passed 13 of 13, including a kill and resume with `--init`.
+
+### Blind review 2, 21 December 2026
+
+This review looks for the cause of the first result. Guidance runs the model twice per token, with and without the request, and extrapolates: `none + g * (request - none)`. It works because a fifth of the training stories had no request. A strength of 2 was fixed before the review. On 36 validation requests with 4 samples each, it raised the rate of included words from 47% to 76%, and stories within 100 to 200 words fell from 143 to 126 of 144.
+
+Two new reviewers scored 132 shuffled single attempts at temperature 0.7. A pass here needs full scores from both. Automatic checks are listed apart.
+
+| Stories | Both reviewers pass | Full adherence, C / D | Full resolution, C / D |
+|---|---:|---:|---:|
+| Real validation stories | 12 of 12 | 12 / 12 | 12 / 12 |
+| Familiar plot requests, no guidance | 7 of 30 | 9 / 8 | 19 / 21 |
+| Familiar plot requests, guidance 2 | **17 of 30** | 21 / 21 | 18 / 18 |
+| Development requests, guidance 2 | 1 of 60 | 9 / 9 | 5 / 4 |
+
+- **Main failure: unfamiliar requests.** With guidance, the model answers 17 of 30 plot requests worded like its training data, and 1 of 60 development requests. Training requests describe events that happen in the story. The development requests give an open premise or rule and leave the events to the model.
+- **Guidance helps only on familiar requests.** On the same 30, it turned 12 failures into passes and 2 passes into failures. On development requests, full resolution was 13 / 11 without guidance in review 1 and 5 / 4 with it, from different reviewers.
+- With automatic checks added, the development result stays 1 of 60.
+- The reviewers agreed on the pass decision for 129 of 132 items. The limits of review 1 also apply here.
+
+The scripts and frozen scores are private in `artifacts/storygpt-v2/`.
+
+**Next step, approved on 21 December 2026:** train on more kinds of requests, with a new unseen test. The research and the plan are in [request-following.md](request-following.md).
+
+### Long run, 21 December 2026
+
+Job [`storygpt-v2-long`](https://www.kaggle.com/code/sumit1703/storygpt-v2-long), two T4s, 7.95 hours, peak rate 2e-3. It completed all 47,300 steps. All 11 downloaded files match the receipt.
+
+| Item | Value |
+|---|---:|
+| Target tokens | 2,835,090,608, all five passes |
+| Median speed | 100,442 target tokens per second |
+| Updates skipped by fp16 overflow | 17 |
+| Final and best mean validation loss | 1.3068 |
+| TinyStories / SimpleStories validation loss | 1.0534 / 1.5602 |
+
+| Step | Mean validation loss |
+|---:|---:|
+| 1,000 | 2.0031 |
+| 8,000 | 1.5421 |
+| 20,000 | 1.4568 |
+| 32,000 | 1.3751 |
+| 40,000 | 1.3218 |
+| 47,300 | 1.3068 |
+
+Validation loss was still falling slightly at the end, so there is no sign of overfitting. `model-best.pt` and `model-last.pt` are the same file, SHA-256 `aa1cb8ba426461603e05bf6ad3275bb0e6444f408f1060376217e90812fb5e54`.
+
+### Learning rate, 20 and 21 December 2026
+
+Jobs [`storygpt-v2-rates`](https://www.kaggle.com/code/sumit1703/storygpt-v2-rates) and [`storygpt-v2-rates-2`](https://www.kaggle.com/code/sumit1703/storygpt-v2-rates-2). One run per rate, one T4 each, 2,000 steps with the full cosine schedule, 120 million target tokens. Only the peak rate differs.
+
+| Peak rate | Mean validation loss | TinyStories | SimpleStories |
+|---:|---:|---:|---:|
+| 1e-3 | 1.6700 | 1.3263 | 2.0137 |
+| 2e-3 | 1.6361 | 1.2979 | 1.9742 |
+| 3e-3 | 1.6279 | 1.2898 | 1.9659 |
+| 4e-3 | 1.6275 | 1.2917 | 1.9633 |
+
+Two equal runs differed by about 0.002. The long run uses **2e-3**. Higher rates gain only 0.008 here, and longer schedules usually favour a lower peak. That last point is general experience, not something these short runs measured.
+
+### Data build 1, 20 December 2026
+
+Job [`storygpt-v2-data`](https://www.kaggle.com/code/sumit1703/storygpt-v2-data), CPU, 3.3 hours. All 11 downloaded files match the receipt.
+
+| Item | Value |
+|---|---:|
+| TinyStories V2 stories kept | 2,278,498 of 2,717,493 |
+| SimpleStories kept | 370,000 |
+| Documents in each of 5 passes | 2,648,498 |
+| Training target tokens, all passes | 2,836,582,576 |
+| Training rows, all passes | 6,057,890 |
+| Padding | 8.5% |
+| Validation stories | 2,000 per source |
+
+Most rejected stories were outside 100–200 words. Requests split as 20.0% none, 34.6% plot, 20.3% character, 9.8% words and 15.3% combined. Half state a length.
+
+- **Leaks:** a separate check compared 12-token runs of the validation stories with the whole first training file. Planted copies score 1.0. The highest validation story scores 0.60 and the median is 0.14 for TinyStories and 0.01 for SimpleStories.
+- **Reading:** the primary agent read 100 random pairs, 45 of them in full. No request was plainly false. One was weak: it called a secondary character the star.
