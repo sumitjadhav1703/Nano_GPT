@@ -7,41 +7,57 @@ import sys
 import unittest
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).resolve().parent)]
-from cloud.teacher_worker import process, yes_share
-from test_v2_teach import EVENTS, SPEC, STORY
+from cloud.teacher_worker import mixed_up, process, yes_share
+from test_v2_teach import EVENTS, SPEC, STORY, description
 
 
 class WorkerTests(unittest.TestCase):
     def test_every_answer_and_check_reaches_its_own_task(self):
-        read = {"id": "read-1", "kind": "read", "story": STORY, "asks": ["topic", "goal", "rule"], "voices": ["a", "b", "c"]}
+        read = {"id": "read-1", "kind": "read", "story": STORY, "rule_kind": "a trade"}
         other = read | {"id": "read-2", "story": STORY.replace("Mia", "Ann")}
-        write = {"id": "write-1", "kind": "write", "spec": SPEC}
-        broken = {"id": "write-2", "kind": "write", "spec": SPEC}
+        write = {"id": "write-1", "kind": "write", "spec": SPEC, "rule_kind": "a wish", "example": "EXAMPLE"}
+        broken = write | {"id": "write-2"}
         judge = {"id": "judge-1", "kind": "judge", "item": 1, "request": "JUDGED", "story": "Old story."}
-        tasks = [read, judge, write, broken, other]
-        ask = "{0}REQUEST 1: first idea {1}\nREQUEST 2: 100 words {1}\nREQUEST 3: third idea {1}"
+        tasks = [read, judge, broken, write, other]
+        new = STORY.replace("kite", "drum")
+        rounds = [["nonsense", f"{EVENTS}STORY:\n{new}"],
+                  [description(about="first"), description(about="the new drum"), description(rule="no rule here")]]
+        seen, asked = [], []
 
         def generate(prompts):
-            self.assertEqual(len(prompts), 4)
-            return [ask.format(EVENTS, "one"), f"{EVENTS}STORY:\n{STORY}\nREQUEST: a written idea", "nonsense",
-                    ask.format(EVENTS, "two")]
-
-        asked = []
+            seen.append(prompts)
+            self.assertEqual(len(prompts), len(rounds[0]))
+            return rounds.pop(0)
 
         def check(prompts):
             asked.extend(prompts)
             return [index / 100 for index in range(len(prompts))]
 
-        first, judged, written, failed, second = process(tasks, generate, check)
-        self.assertEqual([r["id"] for r in (first, judged, written, failed, second)], [t["id"] for t in tasks])
-        self.assertEqual((first["requests"], first["fits"]), (["first idea one", None, "third idea one"], [0, None, .01]))
-        self.assertEqual((judged["fit"], judged["logic"], written["fit"], written["logic"]), (.02, .03, .04, .05))
+        first, judged, failed, written, second = process(tasks, generate, check)
+        self.assertEqual([r["id"] for r in (first, judged, failed, written, second)], [t["id"] for t in tasks])
+        self.assertTrue(all("EXAMPLE" in prompt for prompt in seen[0]))
+        for prompt, parts in zip(seen[1], ((STORY, "a trade"), (new, "a wish"), ("Ann had", "a trade")), strict=True):
+            for part in parts:
+                self.assertIn(part, prompt)
+        self.assertEqual((first["fits"], first["logic"]), ({"start": 0, "rule": .01, "ending": .02}, .03))
+        self.assertEqual((judged["fit"], judged["logic"]), (.04, .05))
         self.assertEqual((failed["failed"], failed["answer"]), ("form", "nonsense"))
-        self.assertEqual((second["requests"][2], second["fits"][2]), ("third idea two", .07))
-        for index, parts in ((1, ("third idea one", "Mia had")), (2, ("JUDGED", "Old story.")), (3, ("Old story.",)),
-                             (4, ("a written idea", STORY)), (7, ("third idea two", "Ann had"))):
+        self.assertEqual((written["story"], written["fits"], written["logic"]),
+                         (new, {"about": .06, "start": .07, "rule": .08, "ending": .09}, .10))
+        self.assertEqual((second["fits"], second["logic"]), ({"about": .11, "start": .12, "ending": .13}, .14))
+        self.assertNotIn("example", written)
+        for index, parts in ((1, ("A bird must help her", "Mia had")), (4, ("JUDGED", "Old story.")), (5, ("Old story.",)),
+                             (6, ("the new drum", new)), (11, ("loses her kite", "Ann had"))):
             for part in parts:
                 self.assertIn(part, asked[index])
+
+    def test_mixed_up_answers_are_counted(self):
+        def chat(prompts, _):
+            texts = [prompt.split()[4].rstrip(".") + "\n" + "\n".join(map(str, range(1, 61))) for prompt in prompts]
+            texts[3], texts[7] = texts[7], texts[3]
+            texts[9] = texts[9].replace("\n12\n", "\n11\n")
+            return [SimpleNamespace(text=text) for text in texts]
+        self.assertEqual(mixed_up(chat, dict), 3)
 
     def test_yes_share_adds_spellings_and_ignores_other_words(self):
         def output(**odds):

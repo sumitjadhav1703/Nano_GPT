@@ -34,12 +34,15 @@ def answers():
         rng = random.Random(f"answer {number}")
         story, common = make_story(rng, "\n\n"), {"id": f"item-{number}", "events": [*EVENTS, f"Item {number} ends"]}
         if number % 2:
-            rows.append(common | {"kind": "read", "story": story, "fits": [.99, .1, None],
-                                  "requests": [f"Good idea {number} please", f"Untrue idea {number}", None]})
+            rows.append(common | {"kind": "read", "story": story, "logic": .9,
+                                  "fits": {"about": .99, "start": .99, "rule": .1, "ending": None},
+                                  "parts": {"about": f"good idea {number} please", "start": f"Good idea {number} please.",
+                                            "rule": f"Untrue idea {number} must be out.", "ending": "Unsure must be out."}})
         else:
             word = next(word for word in ("kite", "drum", "basket", "bottle", "candle", "river") if f" {word}" in story)
-            rows.append(common | {"kind": "write", "story": story, "request": f"New idea {number} please", "fit": .99,
-                                  "logic": .9, "spec": {"terms": [word]}})
+            rows.append(common | {"kind": "write", "story": story, "logic": .9, "spec": {"terms": [word]},
+                                  "fits": {"about": .99, "ending": .99},
+                                  "parts": {"about": f"new idea {number} please", "ending": f"End {number} must be good."}})
     return rows
 
 
@@ -54,15 +57,19 @@ class AcceptedTests(unittest.TestCase):
 
     def test_only_true_requests_stay(self):
         items, reasons = self.keep(self.read, self.write)
-        self.assertEqual([item["requests"] for item in items], [["Good idea 1 please"], ["New idea 0 please"]])
+        self.assertEqual([item["parts"] for item in items],
+                         [{"about": "good idea 1 please", "start": "Good idea 1 please."},
+                          {"about": "new idea 0 please", "ending": "End 0 must be good."}])
         self.assertEqual(reasons, {"answers": 2, "kept_read": 1, "kept_write": 1})
 
     def test_each_reason_to_leave_an_answer_out(self):
         story = self.write["story"]
         for reason, rows, options in (
-                ("request", [self.write | {"fit": .5}], {}), ("request", [self.write | {"fit": None}], {}),
-                ("request", [self.write | {"request": "A story about Omar please"}], {}),
-                ("request", [self.write | {"request": "A zebra with an umbrella"}], {}),
+                ("request", [self.write | {"fits": {"about": .5, "ending": 1}}], {}),
+                ("request", [self.write | {"fits": {"about": None, "ending": 1}}], {}),
+                ("request", [self.write | {"parts": self.write["parts"] | {"about": "a boy named Omar"}}], {}),
+                ("request", [self.write | {"parts": self.write["parts"] | {"about": "a zebra with an umbrella"}}], {}),
+                ("logic", [self.read | {"logic": .5}], {}),
                 ("logic", [self.write | {"logic": .5}], {}), ("logic", [self.write | {"logic": None}], {}),
                 ("near_duplicate_of_validation", [self.write], {"held_out": [story.replace("red", "blue")]}),
                 ("dropped", [self.write], {"dropped": {"item-0"}}),
@@ -148,8 +155,8 @@ class BuildTests(unittest.TestCase):
                 self.assertTrue(check_story(story, rules)["passed"], request)
                 if story in own:
                     row = own[story]
-                    self.assertIn(f"idea {row['id'][5:]} please", request)
-                    self.assertNotIn("Untrue", request)
+                    self.assertIn(f"idea {row['id'][5:]} please", request.lower())
+                    self.assertNotIn("must be out", request)
                     self.assertNotIn("Plan:", request)
                     if row["kind"] == "write":
                         self.assertIn(row["spec"]["terms"][0], request)

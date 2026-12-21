@@ -1,6 +1,6 @@
 """Render a private Kaggle notebook from a job folder's job.json.
 
-job.json: {"entry": "train.py", "slug", "title", "gpu": bool, "internet": bool, "job": {...},
+job.json: {"entry": "train.py", "slug", "title", "gpu": bool, "tpu": bool, "internet": bool, "job": {...},
            "kernel_sources": [...], "private": {"name": "path from the repository root"}}
 The notebook carries the exact source files with their hashes, so a run can be traced to its code.
 """
@@ -49,13 +49,14 @@ def render(folder):
                 "cells": [{"cell_type": "code", "execution_count": None, "metadata": {}, "outputs": [],
                            "source": cell.splitlines(keepends=True)} for cell in cells]}
     (folder / "notebook.ipynb").write_text(json.dumps(notebook))
-    gpu = spec["gpu"]
+    gpu, tpu = spec["gpu"], spec.get("tpu", False)
     (folder / "kernel-metadata.json").write_text(json.dumps({
         "id": f"sumit1703/{spec['slug']}", "title": spec["title"], "code_file": "notebook.ipynb",
         "language": "python", "kernel_type": "notebook", "is_private": True, "enable_gpu": gpu,
-        "enable_tpu": False, "enable_internet": spec.get("internet", False), "keywords": [],
+        "enable_tpu": tpu, "enable_internet": spec.get("internet", False), "keywords": [],
         "dataset_sources": [], "kernel_sources": spec.get("kernel_sources", []), "competition_sources": [],
-        "model_sources": [], "docker_image": IMAGES[gpu], "machine_shape": "NvidiaTeslaT4" if gpu else "None",
+        "model_sources": [], "machine_shape": "TpuV5E8" if tpu else "NvidiaTeslaT4" if gpu else "None",
+        **({} if tpu else {"docker_image": IMAGES[gpu]}),
     }, indent=2) + "\n")
     return hashes
 

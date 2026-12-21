@@ -22,7 +22,7 @@ import numpy as np
 from .data import BATCH, ROW, SCHEMA, Embargo, NearMatches, file_record, story_key, write_rows
 from .generate import MAX_PLAN_TOKENS, MAX_REQUEST_TOKENS, PLAN
 from .requests import build_example
-from .teach import false_names, finish
+from .teach import false_names, finish, join_parts
 from .tokenizer import END, STORY, StoryTokenizer
 
 FORMS = ("story", "plan")
@@ -44,12 +44,11 @@ def accepted(rows, fit, logic, near, embargo, dropped=frozenset()):
             reasons[row.get("failed", "dropped")] += 1
             continue
         story, written = row["story"], row["kind"] == "write"
-        pairs = [(row["request"], row["fit"])] if written else zip(row["requests"], row["fits"], strict=True)
-        requests = [request for request, share in pairs if request and share is not None and share >= fit
-                    and not false_names(request, story) and not embargo.hits(request, story)]
-        if not requests:
+        parts = {name: text for name, text in row["parts"].items() if (row["fits"][name] or 0) >= fit
+                 and not false_names(text, story) and not embargo.hits(text, story)}
+        if not parts.keys() & {"about", "start"}:
             reasons["request"] += 1
-        elif written and (row["logic"] is None or row["logic"] < logic):
+        elif (row["logic"] or 0) < logic:
             reasons["logic"] += 1
         elif written and near.matches(story):
             reasons["near_duplicate_of_validation"] += 1
@@ -58,7 +57,7 @@ def accepted(rows, fit, logic, near, embargo, dropped=frozenset()):
         else:
             seen.add(story_key(story))
             reasons[f"kept_{row['kind']}"] += 1
-            items.append({"id": row["id"], "story": story, "events": row["events"], "requests": requests,
+            items.append({"id": row["id"], "story": story, "events": row["events"], "parts": parts,
                           "terms": row["spec"]["terms"] if written else []})
     return items, dict(reasons)
 
@@ -78,7 +77,7 @@ def stories_of(rows):
 
 def helper_document(item, form, rng, tokenizer):
     """The token list of one helper story, or None when the request or the plan is too long to be used."""
-    request, claims = finish(rng.choice(item["requests"]), item["story"], rng, item["terms"])
+    request, claims = finish(join_parts(item["parts"], rng), item["story"], rng, item["terms"])
     if len(tokenizer.encode(request)) > MAX_REQUEST_TOKENS:
         return None, claims
     if form == "plan":
@@ -192,8 +191,8 @@ def main(arguments=None):
     parser.add_argument("--embargo", nargs=2, metavar=("FILE", "SHA256"), required=True)
     parser.add_argument("--form", choices=FORMS, required=True)
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--fit", type=float, required=True, help="lowest share of yes for a request")
-    parser.add_argument("--logic", type=float, required=True, help="lowest share of yes for a new story")
+    parser.add_argument("--fit", type=float, required=True, help="lowest share of yes for a part of a request")
+    parser.add_argument("--logic", type=float, required=True, help="lowest share of yes for a story")
     parser.add_argument("--passes", type=int, required=True)
     parser.add_argument("--demands", type=int, required=True, help="stories with exact words per pass")
     parser.add_argument("--old-share", type=float, default=.5)

@@ -1,25 +1,35 @@
-"""Let a stronger open model write requests and stories. Inference only, one model per GPU.
+"""Let a stronger open model write stories and describe them. Inference only, one model per GPU or one on a TPU.
 
-job: {"seed", "read": [start, count], "write": [start, count], "engine": "vllm version", "wall-seconds",
-      "manifest_sha256", "workers": [{"name", "model", "revision", "quantization"}], "split": bool}
+job: {"seed", "read": [start, count], "write": [start, count], "install": [pip arguments], "wall-seconds",
+      "manifest_sha256", "device": "gpu" or "tpu", "workers": [{"name", "model", "revision", "options"}],
+      "split": bool}
 With "split" the workers share the tasks. Without it each worker gets all of them, to compare models.
 """
+from contextlib import nullcontext
 import json
 import os
 import random
+import shutil
 import subprocess
 import sys
 import time
 
 from cloud.common import OUTPUT, GpuMonitor, data_folder, log, require_gpus, write_receipt
 sys.path.insert(0, str(code))
+tpu = job["device"] == "tpu"
+if tpu:
+    subprocess.run([sys.executable, "-m", "pip", "install", "-q", "numpy", "pyarrow", "tokenizers"], check=True)
 import numpy as np
 from storygpt.data import ROW
-from storygpt.teach import ASKS, VOICES, make_spec
+from storygpt.teach import RULE_KINDS, make_spec
 from storygpt.tokenizer import END, STORY, StoryTokenizer
 
 started = time.monotonic()
-require_gpus()
+if tpu:
+    roomiest = max(("/tmp", "/dev/shm"), key=lambda path: shutil.disk_usage(path).free)
+    log("ROOM", roomiest, f"{shutil.disk_usage(roomiest).free / 1e9:.0f} GB")
+else:
+    require_gpus()
 folder = data_folder(job["manifest_sha256"])
 
 
@@ -46,11 +56,13 @@ def training_stories(start, count):
 tasks = []
 for number, story in training_stories(*job["read"]):
     rng = random.Random(f"{job['seed']}:read:{number}")
-    tasks.append({"id": f"read-{number}", "kind": "read", "story": story, "asks": rng.sample(sorted(ASKS), 3),
-                  "voices": rng.sample(VOICES, 3)})
+    tasks.append({"id": f"read-{number}", "kind": "read", "story": story, "rule_kind": rng.choice(RULE_KINDS)})
+# The style examples come from far behind the stories that are described.
+examples = dict(training_stories(1_000_000 + job["write"][0], job["write"][1]))
 for number in range(job["write"][0], sum(job["write"])):
-    tasks.append({"id": f"write-{number}", "kind": "write",
-                  "spec": make_spec(random.Random(f"{job['seed']}:write:{number}"))})
+    rng = random.Random(f"{job['seed']}:write:{number}")
+    tasks.append({"id": f"write-{number}", "kind": "write", "spec": make_spec(rng), "rule_kind": rng.choice(RULE_KINDS),
+                  "example": examples[1_000_000 + number]})
 random.Random(job["seed"]).shuffle(tasks)  # a run that stops early still has both kinds
 reviewed = code / "private/reviewed.json"
 judge = [{"id": f"judge-{row['item']}", "kind": "judge", **row} for row in json.loads(reviewed.read_text())
@@ -61,19 +73,20 @@ venv = "/tmp/engine"
 for command in ([sys.executable, "-m", "pip", "install", "-q", "uv"],
                 [sys.executable, "-m", "uv", "venv", venv, "--python", "3.12"],
                 [sys.executable, "-m", "uv", "pip", "install", "-q", "--python", f"{venv}/bin/python",
-                 *job["engine"], "pyarrow", "tokenizers", "numpy"]):
+                 *job["install"], "pyarrow", "tokenizers", "numpy"]):
     subprocess.run(command, check=True, timeout=1200)
-log("ENGINE", job["engine"], round(time.monotonic() - started), "s")
+log("ENGINE", job["install"], round(time.monotonic() - started), "s")
 
 deadline = started + job["wall-seconds"]
 runs = {}
-with GpuMonitor(OUTPUT / "gpu.csv"):
+with nullcontext() if tpu else GpuMonitor(OUTPUT / "gpu.csv"):
     for gpu, worker in enumerate(job["workers"]):
         share = tasks[gpu::len(job["workers"])] if job.get("split") else tasks
         path = f"/tmp/tasks-{gpu}.jsonl"
         with open(path, "w") as stream:
             stream.writelines(json.dumps(task) + "\n" for task in [*judge, *share])
-        environment = os.environ | {"CUDA_VISIBLE_DEVICES": str(gpu), "PYTHONPATH": str(code), "PYTHONUNBUFFERED": "1",
+        device = job.get("environment", {}) | {"HF_HOME": roomiest + "/hf"} if tpu else {"CUDA_VISIBLE_DEVICES": str(gpu)}
+        environment = os.environ | device | {"PYTHONPATH": str(code), "PYTHONUNBUFFERED": "1",
                                     "VLLM_LOGGING_LEVEL": "WARNING", "TOKENIZERS_PARALLELISM": "false"}
         runs[worker["name"]] = subprocess.Popen(
             [f"{venv}/bin/python", "-m", "cloud.teacher_worker", json.dumps(worker), path,

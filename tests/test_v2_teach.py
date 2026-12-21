@@ -7,8 +7,8 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from storygpt.checks import check_story, constraints_from_request
-from storygpt.teach import (ASKS, VOICES, false_names, finish, make_spec, parse_read, parse_write, read_prompt,
-                            write_prompt)
+from storygpt.teach import (RULE_KINDS, describe_prompt, false_names, finish, join_parts, make_spec, parse_description,
+                            parse_story, part_request, write_prompt)
 
 STORY = ("Mia had a red kite. She took the kite to the hill behind her house, because the wind was strong there. "
          "The kite went up and up, and Mia laughed.\n\nThen the string broke. The red kite flew over the trees and "
@@ -18,40 +18,76 @@ STORY = ("Mia had a red kite. She took the kite to the hill behind her house, be
          "She thanked the bird and gave it some bread. Then she tied a new string to her kite and ran home to show "
          "her dad what she had found.")
 EVENTS = "EVENTS:\n- Mia flies her red kite\n- The string breaks\n2. A bird leads Mia to a tree\n- Mia gets the kite back.\n"
-SPEC = {"terms": ["oak tree"], "name": "Mia", "paragraphs": 4, "who": "a girl named Mia", "voice": VOICES[0]}
+SPEC = {"terms": ["oak tree"], "name": "Mia", "paragraphs": 4, "who": "a girl named Mia"}
+PARTS = {"about": "a girl who loses her kite", "start": "Mia flies a kite, but the string breaks.",
+         "rule": "A bird must help her.", "ending": "It should end at home."}
+
+
+def description(**changes):
+    parts = {"about": "A girl who loses her kite.", "start": "Mia flies a kite, but the string breaks.",
+             "rule": "A bird must help her", "ending": "It should end at home."} | changes
+    return EVENTS + "\n".join(f"{name.upper()}: {text}" for name, text in parts.items())
 
 
 class ParseTests(unittest.TestCase):
-    def test_reads_events_and_requests(self):
-        events, requests = parse_read(EVENTS + "REQUEST 1: Tell me about a lost kite\nREQUEST 2: \"A story where a "
-                                               "bird helps a girl\"\nREQUEST 3: Write this in 100 words about a kite")
+    def test_reads_events_and_parts(self):
+        events, parts = parse_description(description())
         self.assertEqual(events, ["Mia flies her red kite", "The string breaks", "A bird leads Mia to a tree",
                                   "Mia gets the kite back"])
-        self.assertEqual(requests, ["Tell me about a lost kite", "A story where a bird helps a girl", None])
+        self.assertEqual(parts, PARTS)
 
-    def test_refuses_answers_in_another_form(self):
-        good = EVENTS + "REQUEST 1: One small kite\nREQUEST 2: One lost kite\nREQUEST 3: One red kite"
-        self.assertTrue(parse_read(good))
-        for bad in (good.replace("REQUEST 2", "Request two"), good.replace("EVENTS:", "Sure! EVENTS:"),
-                    "EVENTS:\n- One\nREQUEST 1: a b c\nREQUEST 2: a b c\nREQUEST 3: a b c", ""):
+    def test_a_bad_part_is_left_out(self):
+        for name, text in (("rule", "A bird helps her."), ("about", 'a girl who says "kite"'), ("ending", "Happy."),
+                           ("start", "This story is about Mia and a kite."), ("about", "a girl. She has a kite"),
+                           ("rule", "The story must have 3 paragraphs."), ("ending", "It must end in 100 words.")):
+            with self.subTest(text):
+                self.assertEqual(parse_description(description(**{name: text}))[1],
+                                 {key: value for key, value in PARTS.items() if key != name})
+        self.assertIsNone(parse_description(description(about="x", start="x")))
+
+    def test_refuses_descriptions_in_another_form(self):
+        good = description()
+        for bad in (good.replace("ABOUT", "TOPIC"), good.replace("EVENTS:", "Sure! EVENTS:"), "", good[:60],
+                    "EVENTS:\n- One\n" + good.partition("back.\n")[2]):
             with self.subTest(bad[:20]):
-                self.assertIsNone(parse_read(bad))
+                self.assertIsNone(parse_description(bad))
 
     def test_a_written_story_must_be_clean_and_keep_its_words(self):
-        answer = f"{EVENTS}STORY:\n{STORY}\nREQUEST: Please write about a girl who loses a kite."
-        (events, story, request), reason = parse_write(answer, SPEC)
-        self.assertEqual((story, request, reason, len(events)),
-                         (STORY, "Please write about a girl who loses a kite.", None, 4))
+        answer = f"{EVENTS}STORY:\n{STORY}"
+        self.assertEqual(parse_story(answer, SPEC), (STORY, None))
         for spec, text, why in ((SPEC | {"terms": ["blue drum"]}, answer, "terms"), (SPEC | {"name": "Omar"}, answer, "terms"),
                                 (SPEC, answer.replace(STORY, "Too short. The end."), "word_count"),
-                                (SPEC, answer.replace("STORY:", "TALE:"), "form"),
-                                (SPEC, answer.replace("Please write", "In 100 words write"), "request")):
+                                (SPEC, answer.replace("STORY:", "TALE:"), "form")):
             with self.subTest(why):
-                self.assertEqual(parse_write(text, spec), (None, why))
+                self.assertEqual(parse_story(text, spec), (None, why))
 
     def test_a_name_that_the_story_lacks_is_found(self):
         self.assertEqual(false_names("Tell a story about Omar and Mia", STORY), {"Omar"})
         self.assertEqual(false_names("Tell a story about Mia", STORY), set())
+
+
+class JoinTests(unittest.TestCase):
+    def test_requests_are_whole_varied_and_hold_only_the_given_parts(self):
+        found = [join_parts(PARTS, random.Random(seed)) for seed in range(3000)]
+        self.assertGreater(len(set(found)), 1500)
+        for request in found:
+            self.assertRegex(request, r"^[A-Z].*[.?]$")
+            self.assertNotRegex(request, r"\.\.|\?\.|  |\ba [aeiou]|: [a-z]")
+            self.assertTrue(PARTS["about"] in request or PARTS["start"] in request, request)
+        for name in ("rule", "ending"):
+            share = sum(PARTS[name] in request for request in found) / len(found)
+            self.assertTrue(.25 < share < .45, share)
+
+    def test_missing_parts_stay_out(self):
+        for seed in range(200):
+            self.assertIn("a girl who loses her kite", join_parts({"about": PARTS["about"]}, random.Random(seed)))
+            self.assertIn(PARTS["start"], join_parts({"start": PARTS["start"]}, random.Random(seed)))
+
+    def test_each_part_can_be_checked_alone(self):
+        self.assertEqual([part_request(name, text) for name, text in PARTS.items()],
+                         ["Write a story about a girl who loses her kite.",
+                          "Mia flies a kite, but the string breaks. Write a story about this.",
+                          "Write a story. A bird must help her.", "Write a story. It should end at home."])
 
 
 class FinishTests(unittest.TestCase):
@@ -78,14 +114,25 @@ class SpecTests(unittest.TestCase):
         for key in ("where", "goal", "rule", "object"):
             self.assertTrue(500 < sum(key in spec for spec in specs) < 1800, key)
         for spec in specs[:200]:
-            prompt = write_prompt(spec)
+            prompt = write_prompt(spec, STORY)
             for value in (spec["who"], *(spec[key] for key in ("where", "goal", "rule", "object") if key in spec), *spec["terms"]):
                 self.assertIn(value, prompt)
+            self.assertIn(STORY, prompt)
 
-    def test_read_prompt_holds_the_story_and_each_ask(self):
-        prompt = read_prompt(STORY, ["topic", "rule", "goal"], VOICES[:3])
-        for part in (STORY, ASKS["topic"], ASKS["rule"], ASKS["goal"], *VOICES[:3]):
-            self.assertIn(part, prompt)
+    def test_description_prompt_ends_with_the_story(self):
+        prompt = describe_prompt(STORY, RULE_KINDS[0])
+        self.assertTrue(prompt.endswith(STORY))
+        self.assertIn(RULE_KINDS[0], prompt)
+        shared = [describe_prompt("x", kind).partition("make the RULE")[0] for kind in RULE_KINDS]
+        self.assertEqual(len(set(shared)), 1)  # one long shared beginning, which an engine can cache
+
+    def test_the_examples_in_the_prompt_have_the_form_that_is_asked_for(self):
+        examples = describe_prompt("x", "x").split("Example ")[1:]
+        for example in examples:
+            answer = "EVENTS:" + example.partition("EVENTS:")[2].partition("\n\n")[0]
+            events, parts = parse_description(answer)
+            self.assertEqual(len(parts), 4)
+            self.assertIn(len(events), (4, 5, 6))
 
 
 if __name__ == "__main__":

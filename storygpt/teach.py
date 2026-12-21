@@ -1,8 +1,8 @@
-"""Prompts for a stronger open model that writes requests and stories, and the code checks on its answers.
+"""Prompts for a stronger open model that writes stories and describes them, and the code checks on its answers.
 
-"read": it gets one of our stories and writes event notes and three open requests that the story satisfies.
-"write": it gets ingredients picked by code and writes event notes, a new story and one open request.
-Code adds lengths, exact words and paragraph counts, because code can prove them.
+"write": it gets ingredients picked by code and one of our stories as a style example, and writes a new story.
+"describe": it gets a story, ours or a new one, and writes event notes and the parts of a request the story satisfies.
+Code joins the parts into requests, and adds lengths, exact words and paragraph counts that code can prove.
 """
 
 import re
@@ -10,23 +10,14 @@ import re
 from .checks import WORD, count_term, identity
 from .data import clean_story
 from .names import FEMALE, MALE
-from .requests import (ADJECTIVES, DULL, EXACT_SENTENCES, KINDS, LENGTH_SENTENCES, NUMBERS, PARAGRAPH_SENTENCES,
-                       TERM_SENTENCES, TIMES, _article, _join, _length, _terms, plain_text)
+from .requests import (ADJECTIVES, DULL, EXACT_SENTENCES, KINDS, LENGTH_SENTENCES, NOUNS, NUMBERS, OPENERS,
+                       PARAGRAPH_SENTENCES, TERM_SENTENCES, THANKS, TIMES, _article, _join, _length, _terms, plain_text)
 
-VOICES = ["a parent at bedtime", "a teacher", "a child", "a busy person who writes very short messages",
-          "a polite grandparent", "a chatty person", "someone who writes plain, direct commands",
-          "someone who asks a question", "someone who describes the idea in two short sentences",
-          "a librarian", "someone who starts with the hero", "someone who starts with the place"]
-ASKS = {
-    "topic": "only the subject, in a few words",
-    "premise": "only the situation at the start of the story, not what happens later",
-    "goal": "the main character (with the name, if there is one), the place, and what the character needs or wants to do",
-    "rule": "the subject, plus one rule about how the plot must go (for example what causes the ending, who solves the "
-            "problem, what goes wrong first, or what must not happen). The rule must be true for this story",
-    "change": "the subject, plus how the main character must have changed by the end",
-    "ending": "the subject, plus what kind of ending or lesson it must have",
-    "object": "one object, animal or person that the story turns on, and the problem around it",
-}
+PARTS = ("about", "start", "rule", "ending")
+RULE_KINDS = ["what causes the problem", "who solves the problem", "how the problem is solved", "what goes wrong first",
+              "something that must not happen", "what the main character must choose or give up",
+              "how the main character must change", "what must happen before the problem is solved",
+              "how two characters must act toward each other", "one object that must matter"]
 RULES = """what causes the ending|who solves the problem|something that must not happen|a first try that fails
 a mistake that turns out to help|a promise|a trade|a secret that comes out|a limit on time|a wrong guess
 something small that matters|two characters who want different things|help from an unlikely friend
@@ -79,74 +70,96 @@ def make_spec(rng):
         del spec["object"]
     spec["paragraphs"] = rng.choice((1, 2, 2, 3, 3, 3, 4, 4, 5))
     spec["name"] = name if name in who else None
-    spec["voice"] = rng.choice(VOICES)
     return spec
 
 
-def read_prompt(story, asks, voices):
-    wanted = "\n".join(f"REQUEST {n}: written like {voice}, giving {ASKS[ask]}."
-                       for n, (ask, voice) in enumerate(zip(asks, voices, strict=True), 1))
-    return f"""Here is a short story for young children.
-
-STORY:
-{story}
-
-First note the 4 to 6 main events of the story in order, each in 4 to 10 simple words. Use the names from the story.
-Then write 3 different requests that a person could have sent to a story writer to get this story. The person has not read the story, so a request gives only an idea and never tells the whole plot. Everything a request asks for must be true in the story. Each request is 6 to 35 words. Never mention a number of words or paragraphs, and use no quotation marks.
-{wanted}
-
-Answer in exactly this form and nothing else:
-EVENTS:
-- first event
-- next event
-REQUEST 1: ...
-REQUEST 2: ...
-REQUEST 3: ..."""
-
-
-def write_prompt(spec):
+def write_prompt(spec, example):
     labels = {"who": "Main character", "where": "Place", "goal": "The character needs to", "object": "Important object",
               "rule": "Plot idea that must shape the story (you decide the details)"}
     parts = [f"- {label}: {spec[key]}" for key, label in labels.items() if key in spec]
     if spec["terms"]:
         parts.append(f"- These exact words must appear in the story: {', '.join(spec['terms'])}")
     count = NUMBERS[spec["paragraphs"]]
-    return f"""Write a very simple story for a 4-year-old child.
+    return f"""Write a story for young children in simple words.
 
-Use all of this:
+Rules:
+- One clear problem, what the character does about it step by step, and an ending that follows from it.
+- Everything must make sense. Characters keep their names, roles and things. Every event has a cause.
+- Use full, natural sentences that are joined well, not a list of short facts. Some dialogue is good.
+- No title, no comment and no list. Do not explain a lesson at the end.
+
+This story by another writer shows only the length and the style. Do not reuse its characters or its plot:
+{example}
+
+Now write a new story with all of this:
 {chr(10).join(parts)}
 
-Rules for the story:
-- 120 to 170 words in exactly {count} paragraph{'s' if count != 'one' else ''}, with short sentences and easy words.
-- One clear problem, what the character does about it, and an ending that follows from it.
-- Everything must make sense. Characters keep their names, roles and things. No title and no moral at the end.
-
-First plan 4 to 6 events in order, each in 4 to 10 simple words. Then write the story from the plan. Last, write one request of 6 to 40 words that a person could have sent to get this story, in the style of {spec['voice']}. The request gives the idea with the character{', the place' if 'where' in spec else ''}{', what the character needs to do' if 'goal' in spec else ''}{', the important object' if 'object' in spec else ''}{' and the plot rule' if 'rule' in spec else ''}, but it never tells how the story goes. It never mentions a number of words or paragraphs and has no quotation marks.
-
-Answer in exactly this form and nothing else:
+Length: 130 to 180 words in exactly {count} paragraph{'s' if count != 'one' else ''}. First plan 4 to 6 events in order, each in 4 to 10 simple words. Then write the story from the plan. Answer in exactly this form and nothing else:
 EVENTS:
 - first event
 - next event
 STORY:
-...
-REQUEST: ..."""
+..."""
+
+
+def describe_prompt(story, rule_kind):
+    return f"""You get a short story for children. Write notes that a person could have had in mind before asking a writer for it. The person has only an idea, so the notes never retell the whole story. Everything in the notes must be true in the story.
+
+EVENTS: the 4 to 6 main events in order, each in 4 to 10 simple words, with the names from the story.
+ABOUT: 4 to 16 words that complete "Write a story about ...". Only who it is about and the problem or wish. Do not tell how it goes on.
+START: one or two short sentences with the hero, the place or the situation, and what the hero needs. Do not tell how it goes on.
+RULE: one short instruction to the writer about the plot, with "must" or "must not". General, not a retelling.
+ENDING: one short instruction to the writer about how the story must end.
+
+Example 1
+STORY:
+Pip the hedgehog wanted to cross the stream to visit his grandmother. The stones were wet, and he slipped back onto the grass. He tried a stick, but it floated away. A turtle watched him. "Climb on my back," she said. Pip was afraid of water, but he held on tight. The turtle swam slowly, and Pip did not fall. On the other side, he gave her half of the berry pie he had brought for Grandmother.
+EVENTS:
+- Pip wants to cross the stream
+- He slips on the wet stones
+- His stick floats away
+- A turtle offers her back
+- Pip holds on and crosses
+- He shares his pie with the turtle
+ABOUT: a hedgehog who has to cross a stream
+START: Pip is a hedgehog who wants to visit his grandmother, but a stream is in the way.
+RULE: His first two tries must fail before someone helps him.
+ENDING: It should end with Pip sharing something.
+
+Example 2
+STORY:
+The ferry was late, and Nadia was cross. She and her brother Theo had a cake for the school fair, and the fair closed at noon. "We will never get there," she said. Theo fed bread to the gulls so they would leave the cake alone. When the ferry landed, the fair was over. The teacher and the children were still packing boxes, and they were very hungry. They all sat down on the grass and ate the cake together. Nadia laughed and cut the first piece for Theo.
+EVENTS:
+- Nadia and Theo wait for a late ferry
+- Theo keeps the gulls away from the cake
+- They arrive after the fair is over
+- The hungry children are still there
+- Everyone eats the cake together
+ABOUT: two children who are taking a cake to a school fair
+START: Nadia and Theo have baked a cake for the school fair. Now their ferry is late.
+RULE: The children must not arrive in time.
+ENDING: The ending has to be happy even though they are late.
+
+Answer in the same form and write nothing else. If it fits this story, make the RULE about {rule_kind}.
+STORY:
+{story}"""
 
 
 def fit_prompt(request, story):
-    return f"""A person sent this request to a story writer:
-{request}
-
-The writer sent this story:
+    return f"""Here is a story:
 {story}
+
+A person had sent this request to the writer:
+{request}
 
 Check every single thing the request asks for: the character, the name, the place, the task, the object, and any rule about the plot or the ending. Does the story really do all of it? Answer only yes or no."""
 
 
 def logic_prompt(story):
-    return f"""Read this story for young children:
+    return f"""Here is a story:
 {story}
 
-Look for mistakes: a character changes name or role, a thing changes into another thing for no reason, someone does something impossible for the story, an event contradicts an earlier one, or the ending does not follow. Is the story free of such mistakes? Answer only yes or no."""
+It is for young children, so talking animals and magic are fine. Look for mistakes: a character changes name or role, a thing changes into another thing for no reason, someone does something that cannot be, an event contradicts an earlier one, or the ending does not follow. Is the story free of such mistakes? Answer only yes or no."""
 
 
 def _events(block):
@@ -156,32 +169,68 @@ def _events(block):
     return events if good else None
 
 
-def _request(text):
-    text = " ".join(plain_text(text).split()).strip('"')
-    good = 3 <= len(WORD.findall(text)) <= 48 and text.isascii() and '"' not in text and not _LEAK.search(text)
-    return text if good else None
+def _part(name, text):
+    text = " ".join(plain_text(text).split())
+    if not 3 <= len(WORD.findall(text)) <= 40 or not text.isascii() or '"' in text or _LEAK.search(text):
+        return None
+    if name == "about":
+        text = text.rstrip(".")
+        text = re.sub(r"^(?:A|An|The|Two|Three|How|Some)(?= )", lambda match: match[0].lower(), text)
+        return None if re.search(r"[.!?:]", text) else text
+    if name == "rule" and not re.search(r"\b(?:must|should|may not|has to|have to|cannot|can't)\b", text):
+        return None
+    return text if text[-1] in ".!?" else text + "."
 
 
-def parse_read(answer):
-    """(events, [request or None] * 3), or None when the form is wrong."""
-    match = re.fullmatch(r"\s*EVENTS:\s*(.*?)\s*REQUEST 1:(.*?)REQUEST 2:(.*?)REQUEST 3:(.*)", answer, re.S)
-    events = match and _events(match[1])
-    return (events, [_request(match[n]) for n in (2, 3, 4)]) if events else None
-
-
-def parse_write(answer, spec):
-    """((events, story, request), None), or (None, reason)."""
-    match = re.fullmatch(r"\s*EVENTS:\s*(.*?)\s*STORY:\s*(.*?)\s*REQUEST:(.*)", answer, re.S)
+def parse_story(answer, spec):
+    """(story, None), or (None, reason)."""
+    match = re.fullmatch(r"\s*EVENTS:\s*.*?\s*STORY:\s*(.*)", answer, re.S)
     if not match:
         return None, "form"
-    events, request = _events(match[1]), _request(match[3])
-    story, reason = clean_story(match[2])
-    if not events or not request or not story:
-        return None, reason or ("request" if events else "events")
+    story, reason = clean_story(match[1])
+    if not story:
+        return None, reason
     normalized = identity(story)
     if not all(count_term(term, normalized) for term in [*spec["terms"], *([spec["name"]] if spec["name"] else [])]):
         return None, "terms"
-    return (events, story, request), None
+    return story, None
+
+
+def parse_description(answer):
+    """(events, {part: text}) with the usable parts, or None when the form is wrong or no request can be made."""
+    match = re.fullmatch(r"\s*EVENTS:\s*(.*?)\s*ABOUT:(.*?)START:(.*?)RULE:(.*?)ENDING:(.*)", answer, re.S)
+    events = match and _events(match[1])
+    if not events:
+        return None
+    parts = {name: text for name, block in zip(PARTS, match.groups()[1:]) if (text := _part(name, block))}
+    return (events, parts) if parts.keys() & {"about", "start"} else None
+
+
+def part_request(name, text):
+    """The part as a request of its own, for the yes or no check."""
+    return {"about": f"Write a story about {text}.", "start": f"{text} Write a story about this."}.get(
+        name, f"Write a story. {text}")
+
+
+def join_parts(parts, rng):
+    """One natural request from the parts. `parts` has "about", "start" or both."""
+    opener, end = rng.choice(OPENERS)
+    base = rng.choice([name for name in ("about", "about", "start") if name in parts])
+    what = _article(rng.choice(NOUNS))
+    if base == "about":
+        request = f"{opener}{what} about {parts['about']}{end or '.'}"
+        request = request[0].upper() + request[1:]
+    else:
+        ask = f"{opener}{what} about {rng.choice(('this', 'that'))}{end or '.'}"
+        ask = ask[0].upper() + ask[1:]
+        request = parts["start"] if rng.random() < .3 else (
+            f"{parts['start']} {ask}" if rng.random() < .7 else f"{ask[:-1]}: {parts['start']}")
+    extra = [name for name in ("rule", "ending") if name in parts]
+    draw = rng.random()
+    if extra and draw < .6:
+        chosen = extra if draw < .08 else [rng.choice(extra)]
+        request = " ".join([request, *(parts[name] for name in chosen)])
+    return request
 
 
 def false_names(request, story):
@@ -222,5 +271,10 @@ def finish(request, story, rng, terms=()):
         number = NUMBERS[paragraphs] if paragraphs < len(NUMBERS) and rng.random() < .7 else str(paragraphs)
         extra.append(rng.choice(PARAGRAPH_SENTENCES).format(f"{number} paragraph{'s' if paragraphs > 1 else ''}"))
     rng.shuffle(extra)
-    request = request if request[-1] in ".?!" else request + "."
-    return " ".join([request, *extra]), claims
+    request = " ".join([request, *extra])
+    style = rng.random()
+    if style < .04:
+        request += f" {rng.choice(THANKS)}"
+    elif style < .14 and not re.match(r"I\b", request):
+        request = request[0].lower() + request[1:].removesuffix(".")
+    return request, claims
