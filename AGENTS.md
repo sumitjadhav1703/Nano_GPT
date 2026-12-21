@@ -15,7 +15,7 @@ Sumit approved a fresh start on 20 December 2026. Version 2 uses its own modern 
 
 ## Ask Sumit first
 
-- Merging version 2 into `main`, because `main` updates the public demo.
+- Merging version 2 into `main`, because `main` updates the public demo. Sumit approved the first merge on 22 December 2026; it changed no demo file. Each later merge needs his approval again.
 - Changing the public demo or its weights.
 - Opening the 120 sealed requests.
 - Starting a second long training run.

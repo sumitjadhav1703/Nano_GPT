@@ -14,6 +14,8 @@ Version 2 takes an English request and writes a complete 100–200 word story. I
 | 6. Rehearse on two T4s: cloud tests, speed, kill and resume, learning rate | Done |
 | 7. One 8.5-hour training run | Done in 7.95 hours |
 | 8. Blind review on the 60 development requests | Done: 2 of 60 passed, below the milestone of 30 |
+| 9. Request-following fine-tunes, copying test, ready-made SmolLM2 | Done: at most 3 of 60 passed |
+| 10. [Research and new plan](improvement-research.md): fresh test set, size ladder, varied data, LoRA, DPO | In progress |
 
 The long run starts only after steps 3 to 6 pass. Merging to `main`, changing the public demo, opening the 120 sealed requests and starting a second long run each need Sumit's approval.
 

@@ -33,14 +33,20 @@ The evidence is in the [run record](version-2.md#ready-made-models-and-copying-t
 - Fine-tuning taught both SmolLM2 models the length and the requested words, not plots or details.
 - Models of 360M parameters or fewer do not follow these requests. The 14B helper does.
 
-### Proposed next step, waiting for Sumit
+### Next steps, approved by Sumit on 22 December 2026
 
-Try a larger ready-made model, Qwen3-1.7B (Apache 2.0), before the quota resets on 26 December:
+[Why the story models fail](improvement-research.md) has the diagnosis, the sources and the judged list of ideas. The approved order:
 
-1. Write 60 stories with the untouched model on the Mac. This needs no GPU, but it needs approval to download about 3.4 GB.
-2. If it does better than the 360M, fine-tune it with LoRA on a Kaggle T4 for about 2 GPU hours. Then run the same blind review.
-
-The new code is `storygpt/ready.py`, `storygpt/copying.py` and `cloud/finetune_ready.py`. The private story files are in `artifacts/storygpt-v2/review-5-stories/`.
+1. **Document and merge `v2-story-gpt` into `main`.** Done on 22 December. No demo file changed.
+2. **Fresh dev suite:** 200 open requests written by an agent that saw no data, kept private in `artifacts/storygpt-v2/fresh-2/`.
+3. **Size ladder, writing only:** untouched Qwen3-0.6B, 1.7B and 4B and the Qwen3-14B-AWQ helper, on the 60 tuning and 200 dev requests, with thinking mode off. Pick the smallest student within 5 passes of the next size (default 1.7B). If the helper passes under 70% of tuning requests, fix its prompt first.
+4. **Varied data:** extend `storygpt/teach.py` with random premises and about 20 kinds of plot rule, varied wording, and a plan before each story. Target 30,000 to 40,000 checked pairs.
+5. **After 26 December:**
+   - a LoRA fine-tune of the chosen Qwen3;
+   - the same data for the 33M model, as a comparison;
+   - a review, with a gate of 20% of dev requests;
+   - then checklist-graded DPO and best-of-4 with code checks.
+6. **Ask Sumit before:** the 120 sealed requests, any demo change, publishing a model, or a from-scratch long run of a bigger own model.
 
 ### Rules that are easy to miss
 
