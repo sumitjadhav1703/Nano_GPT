@@ -31,9 +31,9 @@ def process(tasks, generate, check):
         story, reason = parse_story(answer, task["spec"])
         result |= {"story": story} if story else {"failed": reason, "answer": answer}
     telling = [result for result in results if result["kind"] != "judge" and "failed" not in result]
-    for result, answer in zip(telling, generate([describe_prompt(result["story"], result["rule_kind"])
+    for result, answer in zip(telling, generate([describe_prompt(result["story"], result["proof_kind"])
                                                  for result in telling]), strict=True):
-        parsed = parse_description(answer)
+        parsed = parse_description(answer, result["story"])
         result |= {"events": parsed[0], "parts": parsed[1], "fits": {}} if parsed else {
             "failed": "description", "answer": answer}
     questions = []  # (where the answer goes, its key, prompt)
@@ -41,11 +41,11 @@ def process(tasks, generate, check):
         if "failed" in result:
             continue
         if result["kind"] == "judge":
-            questions.append((result, "fit", fit_prompt(result.pop("request"), result["story"])))
+            questions += [(result, "fit", fit_prompt(result.pop("request"), result["story"])),
+                          (result, "logic", logic_prompt(result["story"]))]
         else:
             questions += [(result["fits"], name, fit_prompt(part_request(name, text), result["story"]))
                           for name, text in result["parts"].items()]
-        questions.append((result, "logic", logic_prompt(result["story"])))
     for (target, key, _), share in zip(questions, check([prompt for *_, prompt in questions]), strict=True):
         target[key] = share
     return results

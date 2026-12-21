@@ -21,7 +21,7 @@ if tpu:
     subprocess.run([sys.executable, "-m", "pip", "install", "-q", "numpy", "pyarrow", "tokenizers"], check=True)
 import numpy as np
 from storygpt.data import ROW
-from storygpt.teach import RULE_KINDS, make_spec
+from storygpt.teach import PROOF_KINDS, make_spec
 from storygpt.tokenizer import END, STORY, StoryTokenizer
 
 started = time.monotonic()
@@ -33,12 +33,12 @@ else:
 folder = data_folder(job["manifest_sha256"])
 
 
-def training_stories(start, count):
-    """Stories of the first data pass in a fixed random order."""
+def training_stories(start, count, seed):
+    """Stories of the first data pass in the random order of this seed."""
     tokenizer = StoryTokenizer.load(folder / "tokenizer.json")
     rows = np.memmap(folder / "train-0.bin", dtype=np.uint16, mode="r").reshape(-1, ROW)
     found = 0
-    for index in np.random.default_rng(job["seed"]).permutation(len(rows)):
+    for index in np.random.default_rng(seed).permutation(len(rows)):
         story = None
         for token in rows[index].tolist():
             if token == STORY:
@@ -54,15 +54,14 @@ def training_stories(start, count):
 
 
 tasks = []
-for number, story in training_stories(*job["read"]):
+for number, story in training_stories(*job["read"], job["seed"]):
     rng = random.Random(f"{job['seed']}:read:{number}")
-    tasks.append({"id": f"read-{number}", "kind": "read", "story": story, "rule_kind": rng.choice(RULE_KINDS)})
-# The style examples come from far behind the stories that are described.
-examples = dict(training_stories(1_000_000 + job["write"][0], job["write"][1]))
+    tasks.append({"id": f"read-{number}", "kind": "read", "story": story, "proof_kind": rng.choice(PROOF_KINDS)})
+examples = dict(training_stories(*job["write"], job["seed"] + 1))  # these show only the style
 for number in range(job["write"][0], sum(job["write"])):
     rng = random.Random(f"{job['seed']}:write:{number}")
-    tasks.append({"id": f"write-{number}", "kind": "write", "spec": make_spec(rng), "rule_kind": rng.choice(RULE_KINDS),
-                  "example": examples[1_000_000 + number]})
+    tasks.append({"id": f"write-{number}", "kind": "write", "spec": make_spec(rng), "proof_kind": rng.choice(PROOF_KINDS),
+                  "example": examples[number]})
 random.Random(job["seed"]).shuffle(tasks)  # a run that stops early still has both kinds
 reviewed = code / "private/reviewed.json"
 judge = [{"id": f"judge-{row['item']}", "kind": "judge", **row} for row in json.loads(reviewed.read_text())

@@ -14,10 +14,9 @@ from .requests import (ADJECTIVES, DULL, EXACT_SENTENCES, KINDS, LENGTH_SENTENCE
                        PARAGRAPH_SENTENCES, TERM_SENTENCES, THANKS, TIMES, _article, _join, _length, _terms, plain_text)
 
 PARTS = ("about", "start", "rule", "ending")
-RULE_KINDS = ["what causes the problem", "who solves the problem", "how the problem is solved", "what goes wrong first",
-              "something that must not happen", "what the main character must choose or give up",
-              "how the main character must change", "what must happen before the problem is solved",
-              "how two characters must act toward each other", "one object that must matter"]
+PROOF_KINDS = ["how the problem starts", "who helps or who solves the problem", "what goes wrong first",
+               "what a character does with an object", "how the problem is solved", "what a character decides to do",
+               "what one character says to another", "what surprises the characters"]
 RULES = """what causes the ending|who solves the problem|something that must not happen|a first try that fails
 a mistake that turns out to help|a promise|a trade|a secret that comes out|a limit on time|a wrong guess
 something small that matters|two characters who want different things|help from an unlikely friend
@@ -94,7 +93,7 @@ This story by another writer shows only the length and the style. Do not reuse i
 Now write a new story with all of this:
 {chr(10).join(parts)}
 
-Length: 130 to 180 words in exactly {count} paragraph{'s' if count != 'one' else ''}. First plan 4 to 6 events in order, each in 4 to 10 simple words. Then write the story from the plan. Answer in exactly this form and nothing else:
+Length: 140 to 190 words in exactly {count} paragraph{'s' if count != 'one' else ''}. First plan 4 to 6 events in order, each in 4 to 10 simple words. Then write the story from the plan. Answer in exactly this form and nothing else:
 EVENTS:
 - first event
 - next event
@@ -102,14 +101,15 @@ STORY:
 ..."""
 
 
-def describe_prompt(story, rule_kind):
-    return f"""You get a short story for children. Write notes that a person could have had in mind before asking a writer for it. The person has only an idea, so the notes never retell the whole story. Everything in the notes must be true in the story.
+def describe_prompt(story, proof_kind):
+    return f"""You get a short story for children. Write notes that a person could have had in mind before asking a writer for it. The person has only an idea, so the notes never retell the whole story. Everything in the notes must be said in the story. Do not guess reasons, numbers or feelings that the story does not give.
 
 EVENTS: the 4 to 6 main events in order, each in 4 to 10 simple words, with the names from the story.
 ABOUT: 4 to 16 words that complete "Write a story about ...". Only who it is about and the problem or wish. Do not tell how it goes on.
 START: one or two short sentences with the hero, the place or the situation, and what the hero needs. Do not tell how it goes on.
-RULE: one short instruction to the writer about the plot, with "must" or "must not". General, not a retelling.
-ENDING: one short instruction to the writer about how the story must end.
+PROOF: one whole sentence copied word for word from the story, about something that shapes the plot.
+RULE: the fact in PROOF as one short instruction to the writer, with "must" or "must not". It asks for exactly what PROOF says, nothing more.
+ENDING: one short instruction to the writer about what happens at the very end.
 
 Example 1
 STORY:
@@ -123,7 +123,8 @@ EVENTS:
 - He shares his pie with the turtle
 ABOUT: a hedgehog who has to cross a stream
 START: Pip is a hedgehog who wants to visit his grandmother, but a stream is in the way.
-RULE: His first two tries must fail before someone helps him.
+PROOF: He tried a stick, but it floated away.
+RULE: He must try something that does not work before he gets across.
 ENDING: It should end with Pip sharing something.
 
 Example 2
@@ -137,10 +138,11 @@ EVENTS:
 - Everyone eats the cake together
 ABOUT: two children who are taking a cake to a school fair
 START: Nadia and Theo have baked a cake for the school fair. Now their ferry is late.
+PROOF: When the ferry landed, the fair was over.
 RULE: The children must not arrive in time.
 ENDING: The ending has to be happy even though they are late.
 
-Answer in the same form and write nothing else. If it fits this story, make the RULE about {rule_kind}.
+Answer in the same form and write nothing else. For PROOF, pick a sentence about {proof_kind} if the story has one.
 STORY:
 {story}"""
 
@@ -196,13 +198,20 @@ def parse_story(answer, spec):
     return story, None
 
 
-def parse_description(answer):
-    """(events, {part: text}) with the usable parts, or None when the form is wrong or no request can be made."""
-    match = re.fullmatch(r"\s*EVENTS:\s*(.*?)\s*ABOUT:(.*?)START:(.*?)RULE:(.*?)ENDING:(.*)", answer, re.S)
+def parse_description(answer, story):
+    """(events, {part: text}) with the usable parts, or None when the form is wrong or no request can be made.
+
+    A rule counts only when its proof stands in the story.
+    """
+    match = re.fullmatch(r"\s*EVENTS:\s*(.*?)\s*ABOUT:(.*?)START:(.*?)PROOF:(.*?)RULE:(.*?)ENDING:(.*)", answer, re.S)
     events = match and _events(match[1])
     if not events:
         return None
-    parts = {name: text for name, block in zip(PARTS, match.groups()[1:]) if (text := _part(name, block))}
+    about, start, proof, rule, ending = match.groups()[1:]
+    proof = " ".join(WORD.findall(plain_text(proof)))
+    if proof.count(" ") < 2 or f" {proof} " not in f" {' '.join(WORD.findall(story))} ":
+        rule = ""
+    parts = {name: text for name, block in zip(PARTS, (about, start, rule, ending)) if (text := _part(name, block))}
     return (events, parts) if parts.keys() & {"about", "start"} else None
 
 

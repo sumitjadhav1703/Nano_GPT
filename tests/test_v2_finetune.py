@@ -34,13 +34,13 @@ def answers():
         rng = random.Random(f"answer {number}")
         story, common = make_story(rng, "\n\n"), {"id": f"item-{number}", "events": [*EVENTS, f"Item {number} ends"]}
         if number % 2:
-            rows.append(common | {"kind": "read", "story": story, "logic": .9,
+            rows.append(common | {"kind": "read", "story": story,
                                   "fits": {"about": .99, "start": .99, "rule": .1, "ending": None},
                                   "parts": {"about": f"good idea {number} please", "start": f"Good idea {number} please.",
                                             "rule": f"Untrue idea {number} must be out.", "ending": "Unsure must be out."}})
         else:
             word = next(word for word in ("kite", "drum", "basket", "bottle", "candle", "river") if f" {word}" in story)
-            rows.append(common | {"kind": "write", "story": story, "logic": .9, "spec": {"terms": [word]},
+            rows.append(common | {"kind": "write", "story": story, "spec": {"terms": [word]},
                                   "fits": {"about": .99, "ending": .99},
                                   "parts": {"about": f"new idea {number} please", "ending": f"End {number} must be good."}})
     return rows
@@ -53,7 +53,7 @@ class AcceptedTests(unittest.TestCase):
         self.read, self.write = answers()[1], answers()[0]
 
     def keep(self, *rows, held_out=(), dropped=()):
-        return accepted(rows, .9, .6, NearMatches(held_out), self.embargo, dropped)
+        return accepted(rows, .9, NearMatches(held_out), self.embargo, dropped)
 
     def test_only_true_requests_stay(self):
         items, reasons = self.keep(self.read, self.write)
@@ -69,8 +69,6 @@ class AcceptedTests(unittest.TestCase):
                 ("request", [self.write | {"fits": {"about": None, "ending": 1}}], {}),
                 ("request", [self.write | {"parts": self.write["parts"] | {"about": "a boy named Omar"}}], {}),
                 ("request", [self.write | {"parts": self.write["parts"] | {"about": "a zebra with an umbrella"}}], {}),
-                ("logic", [self.read | {"logic": .5}], {}),
-                ("logic", [self.write | {"logic": .5}], {}), ("logic", [self.write | {"logic": None}], {}),
                 ("near_duplicate_of_validation", [self.write], {"held_out": [story.replace("red", "blue")]}),
                 ("dropped", [self.write], {"dropped": {"item-0"}}),
                 ("form", [{"id": "x", "kind": "write", "failed": "form"}], {}),
@@ -114,7 +112,7 @@ class BuildTests(unittest.TestCase):
 
     @classmethod
     def build(cls, form, out, **changes):
-        options = {"fit": .9, "logic": .6, "passes": 2, "demands": 90, "old-share": .5} | changes
+        options = {"fit": .9, "passes": 2, "demands": 90, "old-share": .5} | changes
         main(["--base", str(cls.root / "base"), "--helper", str(cls.root / "helper.jsonl"), "--form", form, "--embargo",
               str(cls.root / "embargo.json"), digest(cls.root / "embargo.json"), "--out", str(cls.root / out),
               *(part for name, value in options.items() for part in (f"--{name}", str(value)))])

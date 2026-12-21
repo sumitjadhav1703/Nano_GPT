@@ -33,7 +33,7 @@ def read_lines(path):
         return [json.loads(line) for line in stream]
 
 
-def accepted(rows, fit, logic, near, embargo, dropped=frozenset()):
+def accepted(rows, fit, near, embargo, dropped=frozenset()):
     """The usable helper answers, and the count of each reason to leave one out."""
     items, reasons, seen = [], Counter(), set()
     for row in rows:
@@ -48,8 +48,6 @@ def accepted(rows, fit, logic, near, embargo, dropped=frozenset()):
                  and not false_names(text, story) and not embargo.hits(text, story)}
         if not parts.keys() & {"about", "start"}:
             reasons["request"] += 1
-        elif (row["logic"] or 0) < logic:
-            reasons["logic"] += 1
         elif written and near.matches(story):
             reasons["near_duplicate_of_validation"] += 1
         elif story_key(story) in seen:
@@ -166,7 +164,7 @@ def build(args, staged):
     held_out = [row["story"] for path in sorted(args.base.glob("val-*.jsonl")) for row in read_lines(path)]
     rows = [row for path in args.helper for row in read_lines(path)]
     dropped = json.loads(args.drop.read_text()) if args.drop else frozenset()
-    items, reasons = accepted(rows, args.fit, args.logic, NearMatches(held_out), Embargo(args.embargo[0]), dropped)
+    items, reasons = accepted(rows, args.fit, NearMatches(held_out), Embargo(args.embargo[0]), dropped)
     print(json.dumps(reasons), flush=True)
     if not items:
         raise ValueError("No helper answer passed the checks")
@@ -176,7 +174,7 @@ def build(args, staged):
     files |= {name: record for name, record, _ in results}
     (staged / "manifest.json").write_text(json.dumps({
         "schema": SCHEMA, "form": args.form, "seed": args.seed, "passes": args.passes,
-        "vocab_size": manifest["vocab_size"], "embargo_sha256": args.embargo[1], "fit": args.fit, "logic": args.logic,
+        "vocab_size": manifest["vocab_size"], "embargo_sha256": args.embargo[1], "fit": args.fit,
         "base_manifest_sha256": file_record(args.base / "manifest.json")["sha256"],
         "helper_sha256": [file_record(path)["sha256"] for path in args.helper],
         "answers": reasons, "requests": {name: summary for name, _, summary in results}, "files": files,
@@ -192,7 +190,6 @@ def main(arguments=None):
     parser.add_argument("--form", choices=FORMS, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--fit", type=float, required=True, help="lowest share of yes for a part of a request")
-    parser.add_argument("--logic", type=float, required=True, help="lowest share of yes for a story")
     parser.add_argument("--passes", type=int, required=True)
     parser.add_argument("--demands", type=int, required=True, help="stories with exact words per pass")
     parser.add_argument("--old-share", type=float, default=.5)

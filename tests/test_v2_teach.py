@@ -7,7 +7,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from storygpt.checks import check_story, constraints_from_request
-from storygpt.teach import (RULE_KINDS, describe_prompt, false_names, finish, join_parts, make_spec, parse_description,
+from storygpt.teach import (PROOF_KINDS, describe_prompt, false_names, finish, join_parts, make_spec, parse_description,
                             parse_story, part_request, write_prompt)
 
 STORY = ("Mia had a red kite. She took the kite to the hill behind her house, because the wind was strong there. "
@@ -25,13 +25,13 @@ PARTS = {"about": "a girl who loses her kite", "start": "Mia flies a kite, but t
 
 def description(**changes):
     parts = {"about": "A girl who loses her kite.", "start": "Mia flies a kite, but the string breaks.",
-             "rule": "A bird must help her", "ending": "It should end at home."} | changes
+             "proof": "Mia followed the bird to the old oak tree.", "rule": "A bird must help her", "ending": "It should end at home."} | changes
     return EVENTS + "\n".join(f"{name.upper()}: {text}" for name, text in parts.items())
 
 
 class ParseTests(unittest.TestCase):
     def test_reads_events_and_parts(self):
-        events, parts = parse_description(description())
+        events, parts = parse_description(description(), STORY)
         self.assertEqual(events, ["Mia flies her red kite", "The string breaks", "A bird leads Mia to a tree",
                                   "Mia gets the kite back"])
         self.assertEqual(parts, PARTS)
@@ -41,16 +41,23 @@ class ParseTests(unittest.TestCase):
                            ("start", "This story is about Mia and a kite."), ("about", "a girl. She has a kite"),
                            ("rule", "The story must have 3 paragraphs."), ("ending", "It must end in 100 words.")):
             with self.subTest(text):
-                self.assertEqual(parse_description(description(**{name: text}))[1],
+                self.assertEqual(parse_description(description(**{name: text}), STORY)[1],
                                  {key: value for key, value in PARTS.items() if key != name})
-        self.assertIsNone(parse_description(description(about="x", start="x")))
+        self.assertIsNone(parse_description(description(about="x", start="x"), STORY))
+
+    def test_a_rule_needs_a_proof_that_stands_in_the_story(self):
+        for proof, good in (("mia looked in the bushes", False), ("Mia  looked in the bushes and behind the shed", True),
+                            ('"Mia laughed."', False), ("Mia looked in the bush", False), ("", False),
+                            ("She sat down and felt sad", True), ("She sat down and felt very sad.", False)):
+            with self.subTest(proof):
+                self.assertEqual("rule" in parse_description(description(proof=proof), STORY)[1], good)
 
     def test_refuses_descriptions_in_another_form(self):
         good = description()
         for bad in (good.replace("ABOUT", "TOPIC"), good.replace("EVENTS:", "Sure! EVENTS:"), "", good[:60],
                     "EVENTS:\n- One\n" + good.partition("back.\n")[2]):
             with self.subTest(bad[:20]):
-                self.assertIsNone(parse_description(bad))
+                self.assertIsNone(parse_description(bad, STORY))
 
     def test_a_written_story_must_be_clean_and_keep_its_words(self):
         answer = f"{EVENTS}STORY:\n{STORY}"
@@ -120,17 +127,17 @@ class SpecTests(unittest.TestCase):
             self.assertIn(STORY, prompt)
 
     def test_description_prompt_ends_with_the_story(self):
-        prompt = describe_prompt(STORY, RULE_KINDS[0])
+        prompt = describe_prompt(STORY, PROOF_KINDS[0])
         self.assertTrue(prompt.endswith(STORY))
-        self.assertIn(RULE_KINDS[0], prompt)
-        shared = [describe_prompt("x", kind).partition("make the RULE")[0] for kind in RULE_KINDS]
+        self.assertIn(PROOF_KINDS[0], prompt)
+        shared = [describe_prompt("x", kind).partition("For PROOF, pick")[0] for kind in PROOF_KINDS]
         self.assertEqual(len(set(shared)), 1)  # one long shared beginning, which an engine can cache
 
     def test_the_examples_in_the_prompt_have_the_form_that_is_asked_for(self):
         examples = describe_prompt("x", "x").split("Example ")[1:]
         for example in examples:
             answer = "EVENTS:" + example.partition("EVENTS:")[2].partition("\n\n")[0]
-            events, parts = parse_description(answer)
+            events, parts = parse_description(answer, example.partition("STORY:")[2].partition("EVENTS:")[0])
             self.assertEqual(len(parts), 4)
             self.assertIn(len(events), (4, 5, 6))
 

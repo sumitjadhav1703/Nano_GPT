@@ -13,9 +13,9 @@ from test_v2_teach import EVENTS, SPEC, STORY, description
 
 class WorkerTests(unittest.TestCase):
     def test_every_answer_and_check_reaches_its_own_task(self):
-        read = {"id": "read-1", "kind": "read", "story": STORY, "rule_kind": "a trade"}
+        read = {"id": "read-1", "kind": "read", "story": STORY, "proof_kind": "a trade"}
         other = read | {"id": "read-2", "story": STORY.replace("Mia", "Ann")}
-        write = {"id": "write-1", "kind": "write", "spec": SPEC, "rule_kind": "a wish", "example": "EXAMPLE"}
+        write = {"id": "write-1", "kind": "write", "spec": SPEC, "proof_kind": "a wish", "example": "EXAMPLE"}
         broken = write | {"id": "write-2"}
         judge = {"id": "judge-1", "kind": "judge", "item": 1, "request": "JUDGED", "story": "Old story."}
         tasks = [read, judge, broken, write, other]
@@ -39,15 +39,15 @@ class WorkerTests(unittest.TestCase):
         for prompt, parts in zip(seen[1], ((STORY, "a trade"), (new, "a wish"), ("Ann had", "a trade")), strict=True):
             for part in parts:
                 self.assertIn(part, prompt)
-        self.assertEqual((first["fits"], first["logic"]), ({"start": 0, "rule": .01, "ending": .02}, .03))
-        self.assertEqual((judged["fit"], judged["logic"]), (.04, .05))
+        self.assertEqual(first["fits"], {"start": 0, "rule": .01, "ending": .02})
+        self.assertEqual((judged["fit"], judged["logic"]), (.03, .04))
         self.assertEqual((failed["failed"], failed["answer"]), ("form", "nonsense"))
-        self.assertEqual((written["story"], written["fits"], written["logic"]),
-                         (new, {"about": .06, "start": .07, "rule": .08, "ending": .09}, .10))
-        self.assertEqual((second["fits"], second["logic"]), ({"about": .11, "start": .12, "ending": .13}, .14))
+        self.assertEqual((written["story"], written["fits"]),
+                         (new, {"about": .05, "start": .06, "rule": .07, "ending": .08}))
+        self.assertEqual(second["fits"], {"about": .09, "start": .10, "ending": .11})
         self.assertNotIn("example", written)
-        for index, parts in ((1, ("A bird must help her", "Mia had")), (4, ("JUDGED", "Old story.")), (5, ("Old story.",)),
-                             (6, ("the new drum", new)), (11, ("loses her kite", "Ann had"))):
+        for index, parts in ((1, ("A bird must help her", "Mia had")), (3, ("JUDGED", "Old story.")), (4, ("Old story.",)),
+                             (5, ("the new drum", new)), (9, ("loses her kite", "Ann had"))):
             for part in parts:
                 self.assertIn(part, asked[index])
 
