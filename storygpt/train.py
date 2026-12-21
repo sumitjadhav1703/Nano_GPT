@@ -20,7 +20,7 @@ import torch
 import torch.distributed as dist
 from torch.nn.parallel import DistributedDataParallel
 
-from .generate import FORMAT
+from .generate import FORMAT, load_model
 from .model import Config, StoryGPT, summed_loss
 from .tokenizer import PAD
 
@@ -311,6 +311,8 @@ def parse_args(argv=None):
     parser.add_argument("--data", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--resume", action="store_true")
+    parser.add_argument("--init", type=Path, help="start from the weights of this exported model")
+    parser.add_argument("--init-sha256", help="the expected SHA-256 of the --init file")
     parser.add_argument("--total-steps", required=True, type=int)
     parser.add_argument("--batch-rows", required=True, type=int, help="rows per update over all GPUs")
     parser.add_argument("--micro-rows", required=True, type=int, help="rows per forward pass on one GPU")
@@ -330,6 +332,8 @@ def parse_args(argv=None):
     args = parser.parse_args(argv)
     if not torch.cuda.is_available():
         parser.error("Cloud CUDA is required for all optimizer steps")
+    if (args.init is None) != (args.init_sha256 is None):
+        parser.error("--init and --init-sha256 must be used together")
     counts = (args.total_steps, args.batch_rows, args.micro_rows, args.eval_every, args.log_every)
     if min(counts) < 1 or not args.wall_seconds > 0 or not args.checkpoint_seconds >= 0:
         parser.error("Step, row and time settings must be positive")
@@ -363,6 +367,17 @@ def prepare_folder(args):
     return None
 
 
+def init_weights(args, config, tokenizer_sha256):
+    """Return the weights of the exported model that a new run starts from."""
+    model = load_model(args.init, "cpu", args.init_sha256)
+    if model.config != config:
+        raise ValueError(f"The init model has another config: {model.config}, this run has {config}")
+    if model.info.get("tokenizer_sha256") != tokenizer_sha256:
+        raise ValueError(f"The init model has another tokenizer: {model.info.get('tokenizer_sha256')}, "
+                         f"the data has {tokenizer_sha256}")
+    return model.state_dict()
+
+
 def train(args, device):
     started = time.monotonic()
     terminated = []
@@ -376,11 +391,16 @@ def train(args, device):
               "total_steps": args.total_steps, "batch_rows": args.batch_rows, "peak_lr": args.peak_lr,
               "final_lr": args.final_lr, "warmup_steps": args.warmup_steps, "seed": args.seed, "betas": list(BETAS),
               "eps": EPS, "weight_decay": WEIGHT_DECAY, "clip": CLIP}
+    if args.init:
+        recipe["init_sha256"] = args.init_sha256
     best_path, metrics_path = args.out / "model-best.pt", args.out / "metrics.jsonl"
 
-    # The seed sets the starting weights. Nothing later draws random numbers, so no generator state is saved.
+    # The seed sets the starting weights, unless --init does. Nothing later draws random numbers, so no generator
+    # state is saved.
     torch.manual_seed(args.seed)
     model = StoryGPT(config).to(device)
+    if args.init and not args.resume:
+        model.load_state_dict(init_weights(args, config, manifest["files"]["tokenizer.json"]["sha256"]))
     optimizer = torch.optim.AdamW(parameter_groups(model), lr=args.peak_lr, betas=BETAS, eps=EPS, fused=True)
     scaler = torch.amp.GradScaler(device.type)
     progress = {"step": 0, "tokens": 0, "best_loss": math.inf, "history": [], "skipped_steps": 0,
@@ -421,6 +441,16 @@ def train(args, device):
         seconds["validation"] += time.monotonic() - began
         return losses
 
+    def validate():
+        losses = measure()
+        progress["history"].append(losses)
+        if losses["mean_loss"] < progress["best_loss"]:
+            progress["best_loss"] = losses["mean_loss"]
+            on_rank0(lambda: export(best_path, losses))
+        report(event="validation", **losses)
+
+    if args.init and not args.resume:
+        validate()  # step 0: the init model stays the best one until a later loss is lower
     reason = planned_stop(args, progress["step"])
     while reason is None:
         began = time.monotonic()
@@ -448,12 +478,7 @@ def train(args, device):
             window_tokens, window_seconds = 0, 0.0
 
         if step % args.eval_every == 0 or step == args.total_steps:
-            losses = measure()
-            progress["history"].append(losses)
-            if losses["mean_loss"] < progress["best_loss"]:
-                progress["best_loss"] = losses["mean_loss"]
-                on_rank0(lambda: export(best_path, losses))
-            report(event="validation", **losses)
+            validate()
 
         # Rank 0 owns the clock. A signal may reach any rank. All ranks act on the combined answer.
         now = time.monotonic()

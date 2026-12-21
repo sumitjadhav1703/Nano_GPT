@@ -508,6 +508,108 @@ class LoopTests(unittest.TestCase):
         self.assertEqual(torch.load(out / "model-best.pt", weights_only=True)["step"], 6)
         self.assertEqual(torch.load(out / "model-last.pt", weights_only=True)["step"], 8)
 
+    def exported(self):
+        """The flags that start from an exported model, whose weights no run of these tests would draw by itself."""
+        self.run_training(self.root / "source", "--seed", "5")
+        path = self.root / "source/model-last.pt"
+        return ["--init", str(path), "--init-sha256", hashlib.sha256(path.read_bytes()).hexdigest()]
+
+    def test_init_starts_a_new_run_from_the_exported_weights_and_measures_them_first(self):
+        init, out, seen = self.exported(), self.root / "run", []
+
+        def remember(model, optimizer, scaler, batches, rate):
+            seen.append(({k: v.clone() for k, v in model.state_dict().items()}, len(optimizer.state), rate))
+            return stand_in_update(model, optimizer, scaler, batches, rate)
+
+        self.run_training(out, *init, update=remember)
+        weights, moments, rate = seen[0]
+        saved = torch.load(init[1], weights_only=True)
+        for name, value in saved["weights"].items():
+            torch.testing.assert_close(weights[name], value.float(), atol=0, rtol=0)
+        self.assertEqual((len(seen), moments, rate), (8, 0, 5e-4))
+        metrics = self.metrics(out)
+        self.assertEqual([(row["step"], row["tokens"] > 0) for row in metrics["history"]],
+                         [(0, False), (3, True), (6, True), (8, True)])
+        self.assertAlmostEqual(metrics["history"][0]["mean_loss"], saved["validation"]["mean_loss"], places=4)
+        self.assertEqual([row["step"] for row in self.lines(out)], list(range(1, 9)))
+
+    def test_init_stays_the_best_model_until_a_lower_loss(self):
+        init = self.exported()
+        # Measured after steps 0, 3, 4, 6 and 8. The one at the early stop is for model-last only.
+        for losses, best in (([1.0, 3.0, 0.5, 2.0, 1.0], 0), ([3.0, 2.0, 0.5, 1.0, 2.5], 6)):
+            with self.subTest(best=best):
+                out, values = self.root / f"best-{best}", iter(losses)
+                with mock.patch.object(train, "evaluate", lambda *_: {"mean_loss": next(values)}):
+                    self.run_training(out, *init, "--stop-step", "4")
+                    self.run_training(out, *init, "--resume")
+                exported = torch.load(out / "model-best.pt", weights_only=True)
+                self.assertEqual((exported["step"], exported["validation"]["mean_loss"]), (best, 1.0))
+                self.assertEqual(self.metrics(out)["best_loss"], 1.0)
+                for name, value in torch.load(init[1], weights_only=True)["weights"].items():
+                    torch.testing.assert_close(exported["weights"][name], value, atol=0, rtol=0)
+
+    def test_resume_after_init_uses_the_checkpoint_and_the_same_init_hash(self):
+        init, whole, parts, seen = self.exported(), self.root / "whole", self.root / "parts", []
+
+        def remember(model, *rest):
+            seen.append(model.norm.weight.clone())
+            return stand_in_update(model, *rest)
+
+        self.run_training(whole, *init)
+        self.run_training(parts, *init, "--stop-step", "4")
+        for flags in (["--init", init[1], "--init-sha256", "0" * 64], []):
+            with self.subTest(flags), self.assertRaisesRegex(ValueError, "init_sha256"):
+                self.run_training(parts, *flags, "--resume")
+        Path(init[1]).unlink()
+        self.run_training(parts, *init, "--resume")
+        self.assertEqual(self.lines(parts), self.lines(whole))
+        self.assertEqual(self.metrics(parts)["history"], self.metrics(whole)["history"])
+
+        plain = self.root / "plain"
+        self.run_training(plain, "--stop-step", "2")
+        with self.assertRaisesRegex(ValueError, "init_sha256"):
+            self.run_training(plain, *init, "--resume")
+
+        # Weights that the init file never had.
+        self.run_training(self.root / "marked", "--stop-step", "2")
+        path = self.root / "marked/checkpoints/checkpoint-00000002.pt"
+        state = torch.load(path, weights_only=True)
+        state["model"]["norm.weight"] += 1
+        state["recipe"]["init_sha256"] = init[3]
+        train.save_checkpoint(path.parent, state)
+        self.run_training(self.root / "marked", *init, "--resume", update=remember)
+        torch.testing.assert_close(seen[0], state["model"]["norm.weight"], atol=0, rtol=0)
+
+    def test_init_refuses_a_model_that_does_not_fit_the_run(self):
+        init, out = self.exported(), self.root / "run"
+        saved = torch.load(init[1], weights_only=True)
+        saved["tokenizer_sha256"] = "0" * 64
+        other = self.root / "other.pt"
+        torch.save(saved, other)
+        for message, flags in (("SHA-256", [*init[:3], "0" * 64]), ("config", [*init, "--hidden", "32"]),
+                               ("tokenizer", ["--init", str(other), "--init-sha256",
+                                              hashlib.sha256(other.read_bytes()).hexdigest()])):
+            with self.subTest(message), self.assertRaisesRegex(ValueError, message):
+                self.run_training(out, *flags)
+            self.assertFalse(out.exists())
+
+    def test_init_and_its_hash_are_only_valid_together(self):
+        for flags in (["--init", "model.pt"], ["--init-sha256", "0" * 64]):
+            with (self.subTest(flags), contextlib.redirect_stderr(io.StringIO()) as printed,
+                  self.assertRaises(SystemExit)):
+                self.run_training(self.root / "run", *flags)
+            self.assertIn("must be used together", printed.getvalue())
+
+    def test_two_ranks_start_from_the_same_init(self):
+        init, one, two = self.exported(), self.root / "one", self.root / "two"
+        self.run_training(one, *init)
+        with mock.patch.dict(os.environ, GLOO_SOCKET_IFNAME=LOOPBACK):
+            torch.multiprocessing.spawn(loop_worker, (str(self.root), self.flags(two) + init), nprocs=2)
+        self.assertEqual(self.lines(two), self.lines(one))
+        for mine, other in zip(self.metrics(two)["history"], self.metrics(one)["history"], strict=True):
+            self.assertEqual(mine["step"], other["step"])
+            self.assertAlmostEqual(mine["mean_loss"], other["mean_loss"], places=5)
+
     def test_skipped_steps_are_counted_and_too_many_abort(self):
         def skipping(*arguments):
             return *stand_in_update(*arguments)[:2], math.inf, True

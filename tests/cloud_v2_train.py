@@ -18,6 +18,7 @@ import torch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 from storygpt import train
+from storygpt.generate import load_model
 from storygpt.model import Config, StoryGPT, summed_loss
 from test_v2_train import write_data
 
@@ -41,6 +42,13 @@ def failing(*arguments):
         raise OSError("planted failure")
     return step(*arguments)
 train.training_step = failing
+"""
+RISING_LOSS = """evaluate = train.evaluate
+calls = []
+def rising(*arguments):
+    calls.append(1)
+    return evaluate(*arguments) | {"mean_loss": float(len(calls))}
+train.evaluate = rising
 """
 
 
@@ -205,11 +213,19 @@ class RunTests(unittest.TestCase):
         self.assertIn("checkpoint-00000010.pt", log)
         self.assert_same_run(whole, parts, 30)
 
+    def exported(self, *flags):
+        """The flags that start from the exported model of a finished run."""
+        self.run_training(self.root / "source", 1, flags)
+        path = self.root / "source/model-last.pt"
+        return ["--init", str(path), "--init-sha256", train.hash_path(path).read_text().split()[0]]
+
     def test_kill_during_a_checkpoint_write_then_resume(self):
-        for gpus in (1, 2):
-            with self.subTest(gpus=gpus):
-                whole, parts = self.root / f"whole-{gpus}", self.root / f"parts-{gpus}"
-                flags = [*FULL, "--total-steps", "12"]
+        init = self.exported(*FULL, "--total-steps", "12", "--seed", "5")
+        for gpus, start in ((1, []), (2, []), (1, init), (2, init)):
+            with self.subTest(gpus=gpus, init=bool(start)):
+                name = f"{gpus}-{len(start)}"
+                whole, parts = self.root / f"whole-{name}", self.root / f"parts-{name}"
+                flags = [*FULL, "--total-steps", "12", *start]
                 self.run_training(whole, gpus, flags)
                 process = self.start(parts, gpus, [*flags, "--checkpoint-seconds", "0"])
                 partial = parts / "checkpoints/partial.tmp"
@@ -228,6 +244,46 @@ class RunTests(unittest.TestCase):
                 self.assertFalse((parts / "checkpoints/checkpoint-00000012.pt").exists())
                 self.run_training(parts, gpus, [*flags, "--resume"])
                 self.assert_same_run(whole, parts, 12)
+                self.assertEqual([item["step"] for item in self.metrics(parts)["history"]], [0, 8, 12] if start else [8, 12])
+
+    def test_init_starts_at_the_loss_of_the_exported_model(self):
+        init = self.exported(*SMALL, "--total-steps", "40")
+        manifest, _ = train.verify_data(self.root / "data", 4096)
+        _, validation = train.open_data(self.root / "data", manifest)
+        expected = train.evaluate(load_model(init[1], DEVICE, init[3]), validation, 2, DEVICE)["mean_loss"]
+        self.assertLess(expected, self.metrics(self.root / "source")["history"][0]["mean_loss"])
+        curves = {}
+        for name, gpus, more in (("one", 1, []), ("two", 2, []), ("one compiled", 1, ["--compile"]),
+                                 ("two compiled", 2, ["--compile"])):
+            with self.subTest(name):
+                self.run_training(self.root / name, gpus, [*SMALL, "--total-steps", "16", *init, *more], patch="")
+                history = self.metrics(self.root / name)["history"]
+                self.assertEqual([(item["step"], item["tokens"] > 0) for item in history], [(0, False), (8, True), (16, True)])
+                self.assertAlmostEqual(history[0]["mean_loss"] / expected, 1, delta=0.002)
+                lines = [json.loads(line) for line in (self.root / name / "metrics.jsonl").read_text().splitlines()]
+                curves[name] = [line["loss"] for line in lines] + [item["mean_loss"] for item in history]
+                for step, (value, other) in enumerate(zip(curves[name], curves["one"], strict=True)):
+                    self.assertAlmostEqual(value / other, 1, delta=0.02, msg=f"entry {step}")
+
+    def test_init_stays_the_best_model_while_the_loss_only_rises(self):
+        init = self.exported(*SMALL, "--total-steps", "8")
+        out = self.root / "out"
+        self.run_training(out, 2, [*SMALL, "--total-steps", "16", *init], patch=RISING_LOSS)
+        start, best, last = (torch.load(path, weights_only=True)
+                             for path in (init[1], out / "model-best.pt", out / "model-last.pt"))
+        self.assertEqual((best["step"], last["step"]), (0, 16))
+        for name, value in start["weights"].items():
+            self.assertTrue(torch.equal(best["weights"][name], value), name)
+        self.assertFalse(torch.equal(last["weights"]["embed_tokens.weight"], start["weights"]["embed_tokens.weight"]))
+
+    def test_resume_refuses_another_init(self):
+        init, out = self.exported(*SMALL, "--total-steps", "8"), self.root / "out"
+        flags = [*SMALL, "--total-steps", "16"]
+        self.run_training(out, 2, [*flags, *init, "--stop-step", "4"])
+        for start in ([*init[:3], "0" * 64], []):
+            with self.subTest(init=bool(start)):
+                log = self.run_training(out, 2, [*flags, *start, "--resume"], succeeds=False)
+                self.assertRegex(log, "belongs to a different run.*init_sha256")
 
     def test_wall_clock_stop_then_resume(self):
         for gpus in (1, 2):
