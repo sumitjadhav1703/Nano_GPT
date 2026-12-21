@@ -98,7 +98,8 @@ def demanding_example(story, rng):
 
 def build_pass(args, number, items, staged):
     tokenizer, embargo = StoryTokenizer.load(args.base / "tokenizer.json"), Embargo(args.embargo[0])
-    base = np.memmap(args.base / f"train-{number}.bin", dtype="<u2", mode="r").reshape(-1, ROW)
+    available = len(list(args.base.glob("train-*.bin")))
+    base = np.memmap(args.base / f"train-{number % available}.bin", dtype="<u2", mode="r").reshape(-1, ROW)
     order = np.random.default_rng([args.seed, number]).permutation(len(base))
     used = iter(order)
     extra = Counter()

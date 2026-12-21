@@ -180,6 +180,12 @@ class BuildTests(unittest.TestCase):
         self.build("story", "again")
         self.assertEqual((self.root / "again/manifest.json").read_text(), (self.root / "story/manifest.json").read_text())
 
+    def test_more_passes_than_original_files(self):
+        self.build("story", "three", passes=3)
+        self.assertEqual(verify_data(self.root / "three", 560)[0]["passes"], 3)
+        first, third = (np.fromfile(self.root / f"three/train-{number}.bin", "<u2").reshape(-1, ROW) for number in (0, 2))
+        self.assertFalse({row.tobytes() for row in first} == {row.tobytes() for row in third})
+
     def test_a_changed_base_file_is_refused(self):
         path = self.root / "base/val-tiny.jsonl"
         good = path.read_text()
