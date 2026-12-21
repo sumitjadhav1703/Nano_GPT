@@ -9,7 +9,7 @@ import time
 from storygpt.teach import (describe_prompt, fit_prompt, logic_prompt, parse_description, parse_story, part_request,
                             write_prompt)
 
-CHUNK = 256
+CHUNK = 128  # the clock is checked between chunks
 
 
 def yes_share(output):
