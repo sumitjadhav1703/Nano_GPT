@@ -32,6 +32,8 @@ job = json.loads({job!r})
 
 
 def render(folder):
+    if (folder / "output").exists():
+        raise SystemExit(f"{folder.name} already holds the output of a finished job. Use a new folder")
     spec = json.loads((folder / "job.json").read_text())
     if any("final" in Path(path).name for path in spec.get("private", {}).values()):
         raise SystemExit("The sealed requests stay out of cloud jobs")

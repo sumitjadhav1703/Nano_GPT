@@ -170,6 +170,38 @@ Two separate reviewers scored 77 shuffled items: 60 single attempts, 2 stories w
 - Cached generation matches full scoring within 0.00002.
 - On 40 validation stories per group, the right request lowers the TinyStories loss from 0.928 to 0.783 nats per token for plots, but only from 0.976 to 0.953 for required words.
 
+### Helper trials, 21 December 2026
+
+A larger open model writes and describes stories for the fine-tuning data. All trials are versions of the private job `storygpt-v2-teacher`.
+
+| Trial | Result |
+|---|---|
+| `teacher-1`: Qwen3-4B and 8B, vLLM 0.10.2 | Killed at the time limit after 512 of 1,209 tasks per model. About 24 written tokens per second. 1 of 125 new stories usable per model |
+| `teacher-3`: Qwen3-8B-AWQ, vLLM 0.32.0 | 174 tokens per second per T4. 23 of 130 new stories usable |
+| `teacher-3`: Qwen3-14B-AWQ, vLLM 0.32.0 | 118 tokens per second per T4. 103 of 130 new stories usable. **Chosen** |
+| `teacher-4`: Qwen3-14B-AWQ, new prompt | 220 tasks in 292 seconds on two T4s, without setup. 89 of 110 new stories usable |
+
+- **Reading 1:** the primary agent read 100 random pairs from `teacher-3`. About 92 were fully true, so the gate of 95 failed. Most false lines were plot rules that the story did not support. The helper's own check rated them almost certainly true.
+- **Fix:** the helper must first copy a sentence of the story as proof. Code drops the rule when that sentence is not in the story.
+- **Reading 2:** 100 random pairs from `teacher-4`. 4 were untrue and 1 was borderline, so 95 or 96 were true and the gate passed narrowly.
+- **After reading 2:** 11 of 89 new stories had a line that called another main character, such as a beetle, a boy or girl. Code now drops these lines, because it knows which character it picked.
+- One agent read both samples, so the counts depend on one judgement. The gate is about true requests. Some helper stories still contain weak logic.
+
+The check for sensible stories passed almost everything, so it was removed.
+
+### Guidance, 21 December 2026
+
+Automatic checks only, on the 60 tuning requests with the finished model. They cover length, words and paragraphs, so they are not a pass rate.
+
+| Strength | Without a neutral request | With "Write a story." |
+|---|---:|---:|
+| None | 35 | |
+| 1.25 | 37 | 41 |
+| 1.5 | **42** | 42 |
+| 2 | 40 | 36 |
+
+The current model uses 1.5 without a neutral request. GPU tests 2 passed 13 of 13, including a kill and resume with `--init`.
+
 ### Blind review 2, 21 December 2026
 
 This review looks for the cause of the first result. Guidance runs the model twice per token, with and without the request, and extrapolates: `none + g * (request - none)`. It works because a fifth of the training stories had no request. A strength of 2 was fixed before the review. On 36 validation requests with 4 samples each, it raised the rate of included words from 47% to 76%, and stories within 100 to 200 words fell from 143 to 126 of 144.
@@ -188,7 +220,7 @@ Two new reviewers scored 132 shuffled single attempts at temperature 0.7. A pass
 - With automatic checks added, the development result stays 1 of 60.
 - The reviewers agreed on the pass decision for 129 of 132 items. The limits of review 1 also apply here.
 
-Guidance is not in `storygpt/generate.py` yet. The scripts and frozen scores are private in `artifacts/storygpt-v2/`.
+The scripts and frozen scores are private in `artifacts/storygpt-v2/`.
 
 **Next step, approved on 21 December 2026:** train on more kinds of requests, with a new unseen test. The research and the plan are in [request-following.md](request-following.md).
 

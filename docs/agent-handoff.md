@@ -14,47 +14,32 @@ Keep the sealed requests closed. Ask Sumit before merging to main, changing the
 public demo, opening the sealed requests or starting a second long run.
 ```
 
-## Resume point, 21 December 2026, evening, during step 4
+## Resume point, 21 December 2026, night, during step 4
 
 Sumit approved the plan in [request-following.md](request-following.md) on 21 December 2026. It covers private Kaggle jobs and one fine-tune of up to 4 hours. Do not repeat the long run. The public demo, `main` and the 120 sealed requests are unchanged.
 
 | Step | State |
 |---|---|
-| 1. Save the research | Done |
-| 2. Freeze 120 fresh and 60 tuning requests | Done. Both hashes are in the ledger under `fresh-1` |
-| 3. Guidance, plan step, trainer `--init` | Done. All 13 GPU tests pass. Guidance 1.5 without a neutral request is chosen for the current model |
-| 4. Training data | First pilot failed. Two new trials are on Kaggle. The builder, its Kaggle job and the leak check are written |
+| 1 to 3. Research, frozen requests, guidance, plan step, `--init` | Done |
+| 4. Training data | The helper is chosen and the reading gate passed. The first third is on Kaggle |
 | 5 to 8. Small test, main fine-tune, blind test, decision | Not started |
 
-### Two Kaggle jobs were queued or running at this point
+### Kaggle jobs at this point
 
-Check their state first. Do not push either again unless it failed. Do not cancel a queued TPU job, because it would lose its place.
+Check their state first. Do not push either again unless it failed. Do not cancel a queued job.
 
-| Job | Local folder | Helper model |
+| Job | Local folder | Work |
 |---|---|---|
-| `sumit1703/storygpt-v2-teacher-tpu`, version 1 | `artifacts/storygpt-v2/teacher-2` | Qwen3-32B on a TPU, 300 read and 300 write tasks |
-| `sumit1703/storygpt-v2-teacher`, version 2 | `artifacts/storygpt-v2/teacher-3` | Qwen3-8B-AWQ and Qwen3-14B-AWQ on one T4 each, the same 130 read and 130 write tasks |
-
-Both also judge the 209 reviewed stories.
-
-### What the first pilot showed
-
-Folder `teacher-1`. Each model finished 512 of 1,209 tasks before the job killed it at the time limit.
-
-- **Speed:** about 24 written tokens per second with vLLM 0.10.2. A public benchmark of Qwen3-4B on the same GPU with vLLM 0.32.0 reports 24 for one request at a time and 206 for 64 together. The likely cause is that our requests ran one by one. The new GPU trial tests this.
-- **New stories:** 1 of 125 usable per model. Almost all had fewer than 100 words.
-- **Requests:** many retold the whole plot. The helper now writes an idea, a start, a rule and an ending, and code joins them.
-- **Judging:** Qwen3-8B-AWQ ranked a story that both reviewers passed above another story 88% of the time, and Qwen3-4B 84%.
+| `sumit1703/storygpt-v2-teacher`, version 4 | `artifacts/storygpt-v2/teacher-5` | First third of the data: 4,000 read and 4,000 write tasks, both T4s, about 3 hours. Its receipt says purpose `data-1` |
+| `sumit1703/storygpt-v2-teacher-tpu`, version 1 | `artifacts/storygpt-v2/teacher-2` | Qwen3-32B trial with the old prompt. No longer needed for a decision |
 
 ### What to do next
 
-1. Download each finished job into an `output` folder beside its `job.json`, and check every file against `receipt.json`.
-2. Read the log lines `MIXED_UP`, `PROGRESS` and `STOPPED_ON_TIME`. `MIXED_UP` counts wrong answers when 32 tasks run together, a known TPU bug.
-3. Compare the helpers on speed, usable stories, request quality, and their judgements of the 209 stories against the reviewers' scores in `teacher-1/reviewed.json`. If the GPU trial is good enough, do not wait for the TPU.
-4. Choose the helper and the `--fit` and `--logic` limits. Read 100 random accepted pairs. At least 95 must be fully true, or fix the prompts in `storygpt/teach.py` and repeat.
-5. Make the first third of the data with `cloud/teacher.py` (`"split": true` on two GPUs, new task ranges). Scale it to the measured speed.
-6. Run `artifacts/storygpt-v2/request_leaks.py OUT.json ANSWERS.jsonl`. It prints counts only and writes the ids for `drop.json`. Then build both forms with `cloud/finetune.py`.
-7. Run the small training test, one T4 per form, peak learning rate 2e-4. Review it blind on the 60 tuning requests beside the current model. Continue only if at least 9 of 60 pass and it is clearly better. Otherwise stop and tell Sumit.
+1. Run `artifacts/storygpt-v2/fetch.sh storygpt-v2-teacher teacher-5`. It downloads the job and checks every hash.
+2. Run `artifacts/storygpt-v2/request_leaks.py OUT.json ANSWERS.jsonl...`. It prints counts only and writes the ids for `drop.json`.
+3. Build both forms with `cloud/finetune.py`: `fit` 0.98, 8 passes, 7,000 demands per pass, half old data.
+4. Run the small training test with `cloud/train.py`, one T4 per form, starting from the finished model, peak learning rate 2e-4.
+5. Review it blind on the 60 tuning requests beside the current model. Continue only if at least 9 of 60 pass and it is clearly better. Otherwise stop and tell Sumit.
 
 ### Rules that are easy to miss
 
@@ -62,7 +47,8 @@ Folder `teacher-1`. Each model finished 512 of 1,209 tasks before the job killed
 - `artifacts/storygpt-v2/fresh-1/tuning.json` is for choosing settings, never for training.
 - The automatic checks cover length, words and paragraphs only. 42 of 60 automatic passes is not a pass rate.
 - The GPU test suite is longer now. `cloud/planted.py` allows 1,200 seconds per bug and counts a timeout as caught, so check that limit before using it again.
-- 16.5 GPU hours and 20 TPU hours were left before these two jobs. Both quotas reset on 26 December.
+- 15.8 GPU hours and 20 TPU hours were left before `teacher-5`. Both quotas reset on 26 December.
+- Give every job a new folder. `cloud/render.py` refuses one that already holds results.
 
 ## Where private evidence lives
 
