@@ -1,7 +1,7 @@
 """One untouched ready-made model writes stories. Writing only: no weight changes.
 
 python -m cloud.ladder_worker WORKER_JSON REQUESTS_JSON OUT_FOLDER
-WORKER_JSON: {"name", "model", "revision", "options", optional "thinking"}. One process per model, so each starts with a free GPU.
+WORKER_JSON: {"name", "model", "revision", "options", optional "thinking" and "attempts"}. One process per model, so each starts with a free GPU.
 """
 import json
 import sys
@@ -35,7 +35,7 @@ def main():
     worker, requests, out = json.loads(sys.argv[1]), json.loads(open(sys.argv[2]).read()), sys.argv[3]
     # Qwen3's advice for each mode. Four attempts per request show what retries could gain.
     thinking = worker.get("thinking", False)
-    sampler = (SamplingParams(n=2, temperature=.6, top_p=.95, top_k=20, max_tokens=4000, seed=0) if thinking
+    sampler = (SamplingParams(n=worker.get("attempts", 2), temperature=.6, top_p=.95, top_k=20, max_tokens=4000, seed=0) if thinking
                else SamplingParams(n=4, temperature=.7, top_p=.8, top_k=20, max_tokens=700, seed=0))
     begin = time.monotonic()
     llm = LLM(model=worker["model"], revision=worker["revision"], tokenizer_revision=worker["revision"], seed=0,
