@@ -12,7 +12,7 @@ The [3,000-to-4,000-step experiment](model-improvement.md) records the Colab ext
 |---|---|
 | `nanogpt/` | Model adapter, data preparation, training, comparison, and Streamlit demo |
 | `notebooks/` | Self-contained cloud runner, [NanoGPT-Kaggle.ipynb](../../notebooks/NanoGPT-Kaggle.ipynb) |
-| `docs/version-1/archive/` | Original plan and the first Kaggle run record |
+| `docs/version-1/archive/` | Original project plan and the last version 1 plan |
 | `tooling/codex/` | Project-scoped Codex configuration templates |
 | `data/`, `runs/`, `artifacts/` | Generated files created only when needed |
 | `weights/best.pt` | Intended public inference checkpoint after review |

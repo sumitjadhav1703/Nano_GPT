@@ -30,7 +30,7 @@ Start with the [project README](../.github/README.md) for what NanoGPT is and wh
 | [Run 1 evaluation](version-1/run-01-evaluation.md) | Recovery and checksums of the first Kaggle run |
 | [3,000-to-4,000-step experiment](version-1/model-improvement.md) | The longer training and its release decision |
 | [Open-data experiment](version-1/open-data-experiment.md) | Matched data pilots, answer-only trials and sampler benchmarks |
-| [Archive](version-1/archive/) | The original plans and the first Kaggle run record |
+| [Archive](version-1/archive/) | The original project plan and the last version 1 plan |
 
 ## Writing these pages
 
