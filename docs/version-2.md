@@ -172,6 +172,23 @@ Two separate reviewers scored 77 shuffled items: 60 single attempts, 2 stories w
 - Cached generation matches full scoring within 0.00002.
 - On 40 validation stories per group, the right request lowers the TinyStories loss from 0.928 to 0.783 nats per token for plots, but only from 0.976 to 0.953 for required words.
 
+### Qwen3-32B as helper and judge, 22 December 2026
+
+Both jobs ran Qwen3-32B-AWQ (revision `0499c3ac`) across both T4s with tensor parallelism. Both completed and their receipt hashes matched.
+
+- **Writer** (`storygpt-v2-open-32b`, 2,465 s). It wrote for the same 300 simple specs as the 14B (`open-2000` to `open-2299`).
+  - The 32B kept 216 of 300 after the code checks. The 14B kept 175 of 300.
+  - One reader agent blind-read 50 specs kept by both models, with the two stories of each spec mixed among 100 items. It used the same prompt as the earlier pair readers. Fully true: **32B 14 of 50, 14B 10 of 50**.
+  - Paired: 4 specs were true from both models, 10 only from the 32B and 6 only from the 14B. A sign test gives p of about 0.45, so the difference is within chance.
+  - The faults were the same as before: missed premises or twists, contradictions, broken world logic and events with no cause.
+  - Output sha256 `a1a68774…`; verdicts `34893723…`.
+- **Judge** (`storygpt-v2-judge-32b`, 1,695 s). The 32B judged, with thinking (median 360 words), the 300 pairs that readers had already labelled, 96 of them true.
+  - It passed 256: 90 true and 166 untrue. Precision 0.35 against a base rate of 0.32; recall 0.94.
+  - On the 100 simple pairs: precision 0.44 against a base rate of 0.38.
+  - It hardly beats passing everything, so it cannot filter data. Output sha256 `cf55a815…`.
+
+**Decision.** The 32B is not enough better than the 14B to justify its slower speed. Neither model can judge plot logic. This matches the research in [free teachers and judges](research/notes/free-teachers-and-judges.md): a judge is only as good as its own writing.
+
 ### Judge test, simple specs and Qwen3 thinking, 22 December 2026
 
 **Result: the helper cannot judge stories, and simple specs only raise true pairs to 38 of 100. The 95-of-100 gate is out of reach with this helper, so the big data job was not started.**

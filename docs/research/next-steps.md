@@ -77,7 +77,7 @@ Each test is cheap and changes the next step.
    - If the 4B-2507 passes 30 of 60 untouched, the first milestone is met before any training.
 2. **Running now: Qwen3-32B as helper and judge** (`storygpt-v2-open-32b`, `storygpt-v2-judge-32b`).
    - It writes on the same 300 simple specs as the 14B, and judges the 300 pairs that readers already labelled.
-   - It is expected to be only a little better. The research scores it 40.5 on long-form writing, against 35.9 for the 14B.
+   - **Result:** as a writer it kept 216 of 300 against 175 for the 14B, but read fully true only 14 of 50 against 10 of 50, within chance. As a judge its precision was 0.35 against a base rate of 0.32. It is not the answer.
 3. **If the 30B-A3B-2507 writes much truer stories than the 14B,** it becomes the helper.
    - Its stories go through code checks and best-of-4.
    - Each kept pair is read for one located fault, and the fault is rewritten.
