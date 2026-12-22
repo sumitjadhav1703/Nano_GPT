@@ -13,15 +13,18 @@ Everything is trained on free cloud GPUs (Kaggle and Colab). Nothing trains on a
 | 1 | Karpathy lecture decoder, 1M parameters, bytes | 0 of 60 readable stories |
 | 2 | Own 33M decoder trained from scratch on 2.8B tokens | 2 of 60; at most 3 of 60 after request fine-tunes |
 | 2 | SmolLM2-360M, fine-tuned | 1 of 60 |
-| Reference | Untouched Qwen3 0.6B / 1.7B / 4B / 14B | 0 / 8 / 24 / 37 of 60 |
+| Reference | Untouched Qwen3 0.6B / 1.7B / 4B / 14B | 0 / 8 / 24 / 37 of 60 (review 6); 4B 21, 14B 38 (review 7) |
+| Reference | Untouched Qwen3-4B-2507 / 30B-A3B-2507 | 19 / 26 of 60 (review 7) |
 | Reference | Real stories, as a check on the reviewers | 9 of 12 |
 
 The first milestone is 30 of 60. The release gate is 96 of 120 sealed requests.
 
 **What we learned:**
 - A model trained from scratch at the size free GPUs allow writes fluent stories. It fails on new requests: plot rules, roles, endings and world logic. Those skills rise steeply with model size.
-- The work now moves to a Qwen3 student (1.7B or 4B) taught by a larger Qwen3, with a short plan before each story. A Qwen3-based model is **not** trained from scratch; the own 33M model stays as the from-scratch line.
-- The current bottleneck is training data. A careful reader finds only 12 to 38% of the helper model's stories fully correct.
+- Only the untouched Qwen3-14B clears the first milestone. It passes 38 of 60 on a single try, and it is not trained by us.
+- Teaching a smaller student fails on data. Every helper we can run for free (Qwen3 14B, 32B and the 2507 releases) writes stories that a careful reader finds fully correct only 20 to 38% of the time. None of them can judge plot logic better than chance.
+- Newer releases with much higher published writing scores did no better on our strict review.
+- The decision and the remaining options are in [Can the project still succeed?](../docs/research/next-steps.md).
 
 The details are in the [version 2 record](../docs/version-2.md) and [research](../docs/research/).
 
