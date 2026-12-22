@@ -8,8 +8,6 @@ A small language model, trained from scratch on free GPUs, that is learning to w
 [![License: MIT](https://img.shields.io/badge/license-MIT-1d3fbf)](../LICENSE)
 [![Python 3.13](https://img.shields.io/badge/python-3.13-1d3fbf)](../requirements-dev.txt)
 
-[![The NanoGPT demo. The visitor's opening is in bold, and the letters the model was unsure of are marked in yellow.](../assets/demo.png)](https://nano-gpt-sumitjadhav.streamlit.app/)
-
 ## What is this?
 
 ChatGPT works by guessing the next small piece of text, over and over. So does this. Ours is just tiny, and it fits on a workbench.
@@ -27,6 +25,8 @@ Give it "Once upon a time, a fox found" and it carries on:
 > **Once upon a time, a fox found** lone little brighty with her seard she very her mom. They unce said they ally enjealhing and are they peept of to their from to
 
 It has the rhythm of a bedtime story, some invented words and no sense at all. This is the model in the live demo, so you can get your own nonsense from it.
+
+[![The NanoGPT demo. The visitor's opening is in bold, and the letters the model was unsure of are marked in yellow.](../assets/demo.png)](https://nano-gpt-sumitjadhav.streamlit.app/)
 
 We then trained it for much longer, on more data, with room for whole stories. In the last test, 0 of 60 were readable. Our mistake was simple: we kept changing the data and never questioned the model. It was too small, and reading letter by letter gave it too many chances to slip. The full list of mistakes is in [the version 1 story](../docs/version-1.md).
 
