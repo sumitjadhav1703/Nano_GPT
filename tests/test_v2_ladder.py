@@ -27,6 +27,13 @@ class LadderTests(unittest.TestCase):
         self.assertEqual({row["model"] for row in got}, {"qwen3-1.7b"})
         self.assertEqual(got[2]["request"], self.requests[1]["request"])
 
+    def test_thinking_is_dropped_and_measured(self):
+        outputs = [SimpleNamespace(outputs=[SimpleNamespace(text="<think>\nplan the kite\n</think>\n\nOne.", finish_reason="stop")]),
+                   SimpleNamespace(outputs=[SimpleNamespace(text="<think>\nstill going", finish_reason="length")])]
+        got = rows("qwen3-4b-think", self.requests, outputs, thinking=True)
+        self.assertEqual([(row["story"], row["finished"], row["thought_words"]) for row in got],
+                         [("One.", True, 3), ("", False, 2)])
+
     def test_a_missing_answer_is_an_error(self):
         with self.assertRaises(ValueError):
             rows("m", self.requests, self.requests[:1])
