@@ -6,19 +6,15 @@ Each list in "gpus" runs on one GPU, its models one after another. The requests 
 import json
 import os
 import subprocess
-import sys
 import threading
 import time
 
-from cloud.common import OUTPUT, GpuMonitor, log, require_gpus, write_receipt
+from cloud.common import OUTPUT, GpuMonitor, install_engine, log, require_gpus, write_receipt
 
 started = time.monotonic()
 require_gpus()
 venv = "/tmp/engine"
-for command in ([sys.executable, "-m", "pip", "install", "-q", "uv"],
-                [sys.executable, "-m", "uv", "venv", venv, "--python", "3.12"],
-                [sys.executable, "-m", "uv", "pip", "install", "-q", "--python", f"{venv}/bin/python", *job["install"]]):
-    subprocess.run(command, check=True, timeout=2400)  # vllm downloads took 61 to over 1200 s on Kaggle
+install_engine(venv, job["install"])
 log("ENGINE", job["install"], round(time.monotonic() - started), "s")
 deadline = started + job["wall-seconds"]
 exits = {}

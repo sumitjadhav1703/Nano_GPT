@@ -14,7 +14,7 @@ import subprocess
 import sys
 import time
 
-from cloud.common import OUTPUT, GpuMonitor, data_folder, log, require_gpus, write_receipt
+from cloud.common import OUTPUT, GpuMonitor, data_folder, install_engine, log, require_gpus, write_receipt
 sys.path.insert(0, str(code))
 tpu = job["device"] == "tpu"
 if tpu:
@@ -75,11 +75,7 @@ judge = [{"id": f"judge-{row['item']}", "kind": "judge", **row} for row in json.
 log("TASKS", len(tasks), "JUDGE", len(judge), round(time.monotonic() - started), "s")
 
 venv = "/tmp/engine"
-for command in ([sys.executable, "-m", "pip", "install", "-q", "uv"],
-                [sys.executable, "-m", "uv", "venv", venv, "--python", "3.12"],
-                [sys.executable, "-m", "uv", "pip", "install", "-q", "--python", f"{venv}/bin/python",
-                 *job["install"], "pyarrow", "tokenizers", "numpy"]):
-    subprocess.run(command, check=True, timeout=2400)  # vllm downloads took 61 to over 1200 s on Kaggle
+install_engine(venv, [*job["install"], "pyarrow", "tokenizers", "numpy"])
 log("ENGINE", job["install"], round(time.monotonic() - started), "s")
 
 deadline = started + job["wall-seconds"]

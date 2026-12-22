@@ -104,6 +104,22 @@ class GpuMonitor:
         self.stream.close()
 
 
+def install_engine(venv, packages, attempts=3, seconds=900, run=subprocess.run):
+    """Make the engine environment and return the attempt that installed it. Kaggle downloads sometimes stall
+    for more than 40 minutes, so a slow attempt is stopped and tried again; uv keeps what it already fetched."""
+    run([sys.executable, "-m", "pip", "install", "-q", "uv"], check=True, timeout=seconds)
+    run([sys.executable, "-m", "uv", "venv", venv, "--python", "3.12"], check=True, timeout=seconds)
+    for attempt in range(1, attempts + 1):
+        try:
+            run([sys.executable, "-m", "uv", "pip", "install", "-q", "--python", f"{venv}/bin/python", *packages],
+                check=True, timeout=seconds)
+            return attempt
+        except (subprocess.TimeoutExpired, subprocess.CalledProcessError) as error:
+            log("INSTALL_FAILED", attempt, type(error).__name__)
+            if attempt == attempts:
+                raise
+
+
 def write_receipt(name, started, **details):
     """Hash every output file so the download can be verified."""
     files = {path.relative_to(OUTPUT).as_posix(): digest(path) for path in sorted(OUTPUT.rglob("*"))
