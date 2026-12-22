@@ -58,6 +58,13 @@ def process(tasks, generate, check):
     return results
 
 
+def answer_text(text, thinking):
+    """The answer after the model's thinking; empty when it was cut off while still thinking."""
+    if "</think>" in text:
+        return text.split("</think>", 1)[1].strip()
+    return "" if thinking else text
+
+
 def mixed_up(chat, params, count=32):
     """How many of `count` answers are wrong when all run together. A known TPU bug mixes them up."""
     words = [f"w{number * 7919 % 100003:05}" for number in range(count)]
@@ -74,16 +81,20 @@ def main():
               **worker["options"])
     options = {"chat_template_kwargs": {"enable_thinking": False}, "use_tqdm": False}
 
-    def chat(prompts, settings):
+    def chat(prompts, settings, thinking=False):
         messages = [[{"role": "user", "content": prompt}] for prompt in prompts]
-        return [result.outputs[0] for result in llm.chat(messages, settings, **options)] if messages else []
+        kwargs = options | {"chat_template_kwargs": {"enable_thinking": thinking}}
+        return [result.outputs[0] for result in llm.chat(messages, settings, **kwargs)] if messages else []
 
     print("MODEL_READY", worker["name"], round(seconds - (deadline - time.monotonic())), "s", flush=True)
     wrong = mixed_up(chat, SamplingParams)
     print("MIXED_UP", wrong, "of 32", flush=True)
     if wrong > 3:
         raise SystemExit("Answers that run together damage each other")
-    writing = SamplingParams(temperature=.9, top_p=.95, max_tokens=600)
+    thinking = worker.get("thinking", False)
+    # Qwen3's advice for thinking mode is temperature .6, top_p .95, top_k 20.
+    writing = (SamplingParams(temperature=.6, top_p=.95, top_k=20, max_tokens=3500) if thinking
+               else SamplingParams(temperature=.9, top_p=.95, max_tokens=600))
     asking = SamplingParams(temperature=0, max_tokens=1, logprobs=10)
     spent = {"write": 0.0, "check": 0.0}
     tokens = done = 0
@@ -91,10 +102,10 @@ def main():
     def generate(prompts):
         nonlocal tokens
         begin = time.monotonic()
-        outputs = chat(prompts, writing)
+        outputs = chat(prompts, writing, thinking)
         spent["write"] += time.monotonic() - begin
         tokens += sum(len(output.token_ids) for output in outputs)
-        return [output.text for output in outputs]
+        return [answer_text(output.text, thinking) for output in outputs]
 
     def check(prompts):
         begin = time.monotonic()

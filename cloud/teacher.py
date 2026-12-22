@@ -1,7 +1,7 @@
 """Let a stronger open model write stories and describe them. Inference only, one model per GPU or one on a TPU.
 
 job: {"seed", "read": [start, count], "write": [start, count], "open": [start, count], "install": [pip arguments], "wall-seconds",
-      "manifest_sha256", "device": "gpu" or "tpu", "workers": [{"name", "model", "revision", "options"}],
+      "manifest_sha256", "device": "gpu" or "tpu", "workers": [{"name", "model", "revision", "options", optional "thinking"}],
       "split": bool}
 With "split" the workers share the tasks. Without it each worker gets all of them, to compare models.
 """

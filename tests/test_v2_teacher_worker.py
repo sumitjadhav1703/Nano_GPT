@@ -7,7 +7,7 @@ import sys
 import unittest
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).resolve().parent)]
-from cloud.teacher_worker import mixed_up, process, yes_share
+from cloud.teacher_worker import answer_text, mixed_up, process, yes_share
 from test_v2_teach import EVENTS, SPEC, STORY, description, open_answer, open_spec
 
 
@@ -89,6 +89,14 @@ class WorkerTests(unittest.TestCase):
         self.assertAlmostEqual(yes_share(output(Yes=.5, yes=.1, No=.2, The=.2)), .75)
         self.assertAlmostEqual(yes_share(output(No=.9, yes=.1)), .1)
         self.assertIsNone(yes_share(output(Maybe=1.0)))
+
+
+
+class ThinkingTests(unittest.TestCase):
+    def test_only_the_answer_after_thinking_is_kept(self):
+        self.assertEqual(answer_text("<think>\nplan it\n</think>\n\nREQUEST: hi", True), "REQUEST: hi")
+        self.assertEqual(answer_text("<think>\nran out of room", True), "")  # cut off while thinking
+        self.assertEqual(answer_text("REQUEST: hi", False), "REQUEST: hi")
 
 
 if __name__ == "__main__":
