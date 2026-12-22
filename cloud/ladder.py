@@ -18,7 +18,7 @@ venv = "/tmp/engine"
 for command in ([sys.executable, "-m", "pip", "install", "-q", "uv"],
                 [sys.executable, "-m", "uv", "venv", venv, "--python", "3.12"],
                 [sys.executable, "-m", "uv", "pip", "install", "-q", "--python", f"{venv}/bin/python", *job["install"]]):
-    subprocess.run(command, check=True, timeout=1200)
+    subprocess.run(command, check=True, timeout=2400)  # vllm downloads took 61 to over 1200 s on Kaggle
 log("ENGINE", job["install"], round(time.monotonic() - started), "s")
 deadline = started + job["wall-seconds"]
 exits = {}
