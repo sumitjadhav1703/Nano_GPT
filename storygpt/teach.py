@@ -118,10 +118,20 @@ def make_open_spec(rng):
 
 
 def open_prompt(spec):
+    low, high = spec["constraints"]["word_min"], spec["constraints"]["word_max"]
+    low, high = low + (high - low) // 5, high - (high - low) // 5  # aim inside the range: the helper writes short
+    wanted, rules = spec["constraints"], []
+    for word in wanted["required_terms"]:
+        count = wanted["exact_term_counts"].get(word)
+        rules.append(f'- Use the word "{word}" exactly {count} times, no more and no fewer. Count them before you answer.'
+                     if count else f'- Use the word "{word}".')
+    rules += [f'- Never use the word "{word}", not even inside a longer phrase.' for word in wanted["forbidden_terms"]]
+    if "paragraph_count" in wanted:
+        rules.append(f"- Exactly {wanted['paragraph_count']} paragraphs, with a blank line between them.")
     things = " and ".join(f'"{seed}"' for seed in spec["seeds"])
     lines = [f"The person is {spec['voice']}.", f"Their idea uses these things: {things}."]
     if spec["place"]:
-        lines.append(f"It happens in {spec['place']}.")
+        lines.append(f"Place: {spec['place']}.")
     if spec["name"]:
         lines.append(f"The main character is named {spec['name']}, and the request must say this name.")
     if spec["twist"]:
@@ -130,9 +140,15 @@ def open_prompt(spec):
 
 {chr(10).join(lines)}
 
-REQUEST: 1 to 3 sentences in that person's voice. Give a main character and an unusual problem, wish or situation built from the things above. It may turn something usual the other way round. Leave the events to the writer: do not tell how the story goes on or how it ends. No quotation marks, no numbers, and nothing about words or paragraphs.
+REQUEST: 1 to 3 sentences in that person's voice. The person only asks; they are not in the story. Give a main character and an unusual problem, wish or situation built from the things above. It may turn something usual the other way round. Leave the events to the writer: do not tell how the story goes on or how it ends. No quotation marks, no numbers, and nothing about words or paragraphs.
 PLAN: first one line that says who is who, then 4 to 6 events in order, each in 4 to 10 simple words. The last event solves the problem.
-STORY: a story for young children in simple words. It does everything the request asks, follows the plan, keeps every character's name and role, and has an ending that follows from the events. No title and no lesson at the end.
+STORY: a story for young children in simple words, written well whatever the person's voice. It does everything the request asks and follows the plan.
+- One clear problem, what the characters do about it step by step, and an ending that follows from it.
+- Everything must make sense. Characters keep their names, roles and things. Every event has a cause.
+- Use full, natural sentences that are joined well, not a list of short facts. Some dialogue is good.
+- No title, no comment and no list. Do not explain a lesson at the end.
+- Length: {low} to {high} words.
+{chr(10).join(rules)}
 
 After the request the person adds these demands, so the story must also obey them exactly:
 {spec['demands']}

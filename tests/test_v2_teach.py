@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import random
+import re
 import sys
 import unittest
 
@@ -197,6 +198,17 @@ class OpenTests(unittest.TestCase):
         for seed in range(300):
             spec = make_open_spec(random.Random(seed))
             prompt = open_prompt(spec)
+            low, high = spec["constraints"]["word_min"], spec["constraints"]["word_max"]
+            target = re.search(r"Length: (\d+) to (\d+) words", prompt)  # the helper wrote far too short without it
+            self.assertTrue(target and low < int(target[1]) < int(target[2]) < high, prompt)
+            self.assertIn("full, natural sentences", prompt)
+            wanted = spec["constraints"]
+            for word, count in wanted["exact_term_counts"].items():
+                self.assertIn(f'- Use the word "{word}" exactly {count} times', prompt)
+            for word in wanted["forbidden_terms"]:
+                self.assertIn(f'- Never use the word "{word}"', prompt)
+            if "paragraph_count" in wanted:
+                self.assertIn(f"- Exactly {wanted['paragraph_count']} paragraphs", prompt)
             for value in (*spec["seeds"], spec["voice"], spec["demands"], *([spec["twist"]] if spec["twist"] else []),
                           *([spec["name"]] if spec["name"] else [])):
                 self.assertIn(value, prompt)
