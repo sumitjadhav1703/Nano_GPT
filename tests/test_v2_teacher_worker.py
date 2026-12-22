@@ -7,8 +7,8 @@ import sys
 import unittest
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).resolve().parent)]
-from cloud.teacher_worker import mixed_up, process, yes_share
-from test_v2_teach import EVENTS, SPEC, STORY, description
+from cloud.teacher_worker import answer_text, mixed_up, process, yes_share
+from test_v2_teach import EVENTS, SPEC, STORY, description, open_answer, open_spec
 
 
 class WorkerTests(unittest.TestCase):
@@ -51,6 +51,29 @@ class WorkerTests(unittest.TestCase):
             for part in parts:
                 self.assertIn(part, asked[index])
 
+    def test_open_tasks_are_written_parsed_and_checked(self):
+        good = {"id": "open-1", "kind": "open", "spec": open_spec()}
+        bad = good | {"id": "open-2"}
+        rounds, asked = [[open_answer(), "nonsense"]], []
+
+        def generate(prompts):
+            self.assertTrue(all("REQUEST:" in prompt for prompt in prompts))
+            return rounds.pop(0) if prompts else []  # the engine answers no prompts with no answers
+
+        def check(prompts):
+            asked.extend(prompts)
+            return [index / 10 for index in range(len(prompts))]
+
+        written, failed = process([good, bad], generate, check)
+        self.assertEqual(rounds, [])
+        self.assertTrue(written["request"].startswith("Mia loses her kite"))
+        self.assertEqual((written["story"], written["fit"], written["logic"]), (STORY, 0, .1))
+        self.assertEqual(len(written["plan"]), 4)
+        self.assertEqual((failed["failed"], failed["answer"]), ("open", "nonsense"))
+        self.assertEqual(len(asked), 2)
+        self.assertIn(written["request"], asked[0])
+        self.assertIn(STORY, asked[1])
+
     def test_mixed_up_answers_are_counted(self):
         def chat(prompts, _):
             texts = [prompt.split()[4].rstrip(".") + "\n" + "\n".join(map(str, range(1, 61))) for prompt in prompts]
@@ -66,6 +89,14 @@ class WorkerTests(unittest.TestCase):
         self.assertAlmostEqual(yes_share(output(Yes=.5, yes=.1, No=.2, The=.2)), .75)
         self.assertAlmostEqual(yes_share(output(No=.9, yes=.1)), .1)
         self.assertIsNone(yes_share(output(Maybe=1.0)))
+
+
+
+class ThinkingTests(unittest.TestCase):
+    def test_only_the_answer_after_thinking_is_kept(self):
+        self.assertEqual(answer_text("<think>\nplan it\n</think>\n\nREQUEST: hi", True), "REQUEST: hi")
+        self.assertEqual(answer_text("<think>\nran out of room", True), "")  # cut off while thinking
+        self.assertEqual(answer_text("REQUEST: hi", False), "REQUEST: hi")
 
 
 if __name__ == "__main__":

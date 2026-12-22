@@ -35,7 +35,7 @@ Lower bits per byte is better. Numbers in different groups use different test te
 | Punctuation repair | 1 of 30 against 2 of 30. No help | C |
 | Whole stories, 200 million bytes, 1,536-byte context | 1.153, **0 of 60 readable** | D |
 
-Full records: [Run 1](run-01-evaluation.md), [longer training](model-improvement.md), [open-data experiment](open-data-experiment.md) and [whole stories](prompt-to-story.md). The [research report](story-quality-research.md) analyses the failure.
+Full records: [Run 1](version-1/run-01-evaluation.md), [longer training](version-1/model-improvement.md), [open-data experiment](version-1/open-data-experiment.md) and [whole stories](prompt-to-story.md). The [research report](research/story-quality-research.md) analyses the failure.
 
 ## What the last model got wrong
 
@@ -83,4 +83,4 @@ It invented words such as "plicked" and "speakfast", broke grammar in the first 
 - Code: `nanogpt/` and `notebooks/`. The original lecture files are at the repository root and are still checked by hash.
 - Public demo: the step-3,000 model, in `weights/best.pt`. It stays until version 2 earns its place.
 - The last version 1 state on GitHub is commit `cee5f90`.
-- The last version 1 plan is [in the archive](archive/version-1-plan.md).
+- The last version 1 plan is [in the archive](version-1/archive/version-1-plan.md).

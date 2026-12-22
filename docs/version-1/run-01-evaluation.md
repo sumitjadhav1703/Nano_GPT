@@ -1,6 +1,6 @@
 # Run 1 recovery and evaluation
 
-Run 1 recovery and the continuation release checks are complete. Follow the [agent handoff](agent-handoff.md) for the current prompt-to-story milestone.
+Run 1 recovery and the continuation release checks are complete. Follow the [agent handoff](../agent-handoff.md) for the current prompt-to-story milestone.
 
 [Kaggle Run 1](https://www.kaggle.com/code/sumit1703/tinyverse-gpt-tinystories-training?scriptVersionId=382784787) completed in 245.2 seconds. Kaggle allocated T4 ×2. The trainer reported one Tesla T4.
 

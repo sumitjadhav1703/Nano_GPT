@@ -1,58 +1,39 @@
-# NanoGPT
+# Documentation
 
-NanoGPT is a small GPT that learns to write children's stories. [Version 2](version-2.md) is in progress: a new 33M-parameter model, trained from scratch, that turns an English request into a complete 100–200 word story. [Version 1](version-1.md) is finished. It records what was built, what failed and the lessons. The [story quality research](story-quality-research.md) connects the two. [Why the story models fail](improvement-research.md) explains the results so far and the plan to improve them.
+Start with the [project README](../.github/README.md) for what NanoGPT is and where it stands. These pages hold the detail.
 
-Version 2 code was merged into `main` on 22 December 2026 without changing any demo file. The public demo still runs version 1, a small byte-level model that continues a story opening. The rest of this page describes version 1. The five original Karpathy lecture files remain at the root because version 1 depends on their paths and hashes.
+## Live records
 
-[Open the public NanoGPT demo](https://nano-gpt-sumitjadhav.streamlit.app/) to generate a continuation and inspect the model's next-byte probabilities.
-
-Pick an example opening or write your own. The editor reports the UTF-8 byte count. The continuation panel keeps the last submitted opening, result, and probabilities together while you edit. Deploy frontend updates by pushing the reviewed change to `main` in the [private Nano_GPT repository](https://github.com/sumitjadhav1703/Nano_GPT). Streamlit Community Cloud pulls from that branch.
-
-The [3,000-to-4,000-step experiment](model-improvement.md) records the Colab extension and its release decision. The [open-data experiment](open-data-experiment.md) records the matched data pilots, answer-only trials, and the decision to keep the step-3,000 release. Its sampler and punctuation results are benchmarks for the earlier continuation task.
-
-| Location | Contents |
+| Page | What it holds |
 |---|---|
-| `nanogpt/` | Model adapter, data preparation, training, comparison, and Streamlit demo |
-| `notebooks/` | Self-contained cloud runner, [NanoGPT-Kaggle.ipynb](../notebooks/NanoGPT-Kaggle.ipynb) |
-| `docs/archive/` | Original plan and the first Kaggle run record |
-| `tooling/codex/` | Project-scoped Codex configuration templates |
-| `data/`, `runs/`, `artifacts/` | Generated files created only when needed |
-| `weights/best.pt` | Intended public inference checkpoint after review |
+| [Version 2 record](version-2.md) | Task list, design decisions, binding interfaces and the dated run record of every job, review and result |
+| [Agent handoff](agent-handoff.md) | The current resume point: what is running, what to do next and the rules that are easy to miss |
+| [Scoring rules](prompt-to-story.md) | The request-to-story task and the release gate (the `#release-gate` section is binding) |
+| [Version 1 summary](version-1.md) | What the first model was, how it failed and the lessons |
 
-The previous Kaggle version keeps its original title and output path. See the [Run 1 recovery and evaluation record](run-01-evaluation.md) for artifact checksums and comparison results. The app retains `TINYVERSE_CHECKPOINT` as its checkpoint-path override.
+## Research
 
-## Original TinyStories continuation experiment
+| Page | Question it answers |
+|---|---|
+| [Why the story models fail](research/improvement-research.md) | Diagnosis of the failures, sources, the judged list of ideas and the approved plan |
+| [Thinking, pretraining and Mixture of Experts](research/thinking-and-pretraining.md) | Can a small model plan or think before it writes? Would more pretraining or an MoE help? |
+| [Can the project still succeed?](research/next-steps.md) | Where the limit is, the options that remain and the decision |
+| [Teaching the model to follow new requests](research/request-following.md) | The request-following fine-tunes and copying test |
+| [Replace the tiny byte model](research/story-quality-research.md) | Why version 1 was replaced and what version 2 changed |
+| [Research notes](research/notes/) | Full notes with every figure and link: thinking in small models, pretraining on free hardware, Mixture of Experts, and free teachers and judges |
 
-The original Karpathy lecture files remain untouched. This implementation reuses the exact pinned class definitions without running the lecture scripts. All optimizer steps require a free cloud CUDA runtime. Do not train on the Mac. Run 1 is available as private Kaggle output and as a verified local download.
+## Version 1
 
-### Experiment
+| Page | What it holds |
+|---|---|
+| [Demo and run guide](version-1/demo-guide.md) | How the public demo's model was trained, evaluated and deployed |
+| [Run 1 evaluation](version-1/run-01-evaluation.md) | Recovery and checksums of the first Kaggle run |
+| [3,000-to-4,000-step experiment](version-1/model-improvement.md) | The longer training and its release decision |
+| [Open-data experiment](version-1/open-data-experiment.md) | Matched data pilots, answer-only trials and sampler benchmarks |
+| [Archive](version-1/archive/) | The original plans and the first Kaggle run record |
 
-| Run | Data | Budget | Question |
-|---|---|---|---|
-| Bigram | 50,000 TinyStories | 2,500 steps | What can a one-byte model learn? |
-| GPT small data | 5,000 TinyStories | 2,500 steps | What does the lecture architecture learn on a small slice? |
-| GPT larger data | Same 5,000 plus 45,000 more stories | 2,500 steps | Does more diversity help at the same compute budget? |
-| GPT supervised adaptation | 50,000 original training stories turned into continuation examples | 400 steps to start | Does the model follow a continuation instruction more reliably? |
+## Writing these pages
 
-The pretraining runs match model configuration, seed, batch size 16, and 256-byte context. At full budget each processes 10.24 million next-byte targets. The UTF-8 byte codec uses a fixed 256-entry vocabulary. This expands input coverage while preserving one-step autoregressive prediction and the existing attention blocks. The browser demo decodes generated bytes back to text. Malformed generated sequences may display the replacement character.
-
-The data script streams bounded samples from a pinned [TinyStories revision](https://huggingface.co/datasets/roneneldan/TinyStories). It holds out complete stories, removes normalized exact duplicates, and records split hashes. The two train subsets are nested. Both GPT runs and the bigram use identical held-out pretraining targets. Tiny Shakespeare remains a useful sanity check for the original lecture workflow and is intentionally kept as a separate genre benchmark.
-
-### Run order
-
-1. Regenerate the cloud notebook with `python3 notebooks/build_kaggle.py`. Run `python3 notebooks/build_kaggle.py --check` to verify it matches the source.
-2. Open the notebook on Kaggle or Colab with a free CUDA accelerator. Attach the prepared corpus and set `DATA_DIR` to its path. To prepare a fresh cache, enable Internet access. The default is the Run 1 commit. Set `REVISION` explicitly to use a different full commit SHA.
-3. Run the default smoke phase to train 10 steps and resume to 20. Use the train phase for a named run and step cap. To resume a prior run, set `RESUME=True` and point `RESUME_SOURCE` at its saved directory if it is outside the writable runs directory. Keep the provider output or mounted Drive copy private. The trainer records GPU, throughput, validation seconds, and peak allocated memory.
-4. Select by validation loss and run the evaluate phase with the selected checkpoint or run directory. The CLI equivalent is `python nanogpt/train.py --data DATA --out REPORT --evaluate-only CHECKPOINT_OR_RUN`. It writes `evaluation.json` without changing training files. GPT and bigram report bits per byte. SFT reports answer-only validation or test loss in nats.
-5. Compare the base and adapted checkpoints on the same set of 30 fresh, prewritten prompts. Use identical output length and seeds. Blind-rate whether the output continues the opening, stays relevant, and avoids severe repetition or invalid bytes. Use `python nanogpt/compare.py --base runs/gpt-large/best.pt --sft runs/sft/best.pt --out runs/blind` on cloud compute to export 30 prewritten prompts, a randomized review CSV and a separate answer key. The comparison uses each model’s intended serving prompt. This measures the base and adapted demo configurations together; it cannot isolate how much of a difference comes from fine-tuning versus the prompt template. Include failures and show sample pairs. Launch the adapted checkpoint only if it helps without a clear loss in prose quality.
-6. For deployment, place the selected public GPT `best.pt` under `weights/`, keep `nanogpt/requirements.txt` beside the app, and point Streamlit Community Cloud to `nanogpt/app.py`. Use Python 3.11 with the initial pins and validate a signed-out browser session after deployment. Include the source notice and review data terms before publication. [Streamlit hosting documentation](https://docs.streamlit.io/deploy/streamlit-community-cloud)
-
-### Preference tuning or reinforcement learning
-
-First verify that supervised adaptation improves a clear task. After that, collect blind human preferences on two continuations for each of at least 100 training prompts, keep a separate evaluation prompt set, and consider DPO with a frozen supervised reference checkpoint. DPO is offline preference optimization. It is a smaller next experiment than training a reward model and generating fresh rollouts throughout training.
-
-A real reinforcement-learning experiment is possible in a later Kaggle run. Scope it to a measurable objective, such as emitting a requested format. Train against verified format rewards, inspect repetition and other ways of gaming the reward, and compare against the supervised checkpoint on an untouched test set. General writing quality has no reliable rule-based reward here. Neither preference stage is needed to claim a trained nano GPT, and neither stage belongs on the résumé until run and measured. [Hugging Face post-training methods](https://huggingface.co/docs/trl/en/quickstart)
-
-### Attribution
-
-Transformer and bigram class definitions come from [Andrej Karpathy's lecture repository](https://github.com/karpathy/ng-video-lecture), whose README declares MIT. TinyStories is an independently credited synthetic corpus. Project contributions include the cloud pipeline, data-size experiment, supervised adaptation, evaluation protocol, and demo.
+- Report results as measured, with counts and their sample size, and label estimates.
+- Every new run gets a dated section in the version 2 record with its job, hashes and result.
+- Keep private data out: corpora, weights, sealed requests, answer keys and reviews stay under `artifacts/`, which Git ignores.

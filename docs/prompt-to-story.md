@@ -1,6 +1,6 @@
 # NanoGPT prompt-to-story
 
-The first release will turn an English request such as “Write a story about the sun” into a complete 100–200-word story. The 300–600-word milestone follows once the shorter release works. The public continuation demo retains its step-3,000 checkpoint until the new release gate passes. The [continuation experiments](open-data-experiment.md) remain prior evidence and controls.
+The first release will turn an English request such as “Write a story about the sun” into a complete 100–200-word story. The 300–600-word milestone follows once the shorter release works. The public continuation demo retains its step-3,000 checkpoint until the new release gate passes. The [continuation experiments](version-1/open-data-experiment.md) remain prior evidence and controls.
 
 Development is on `codex/prompt-to-story`. Use the [agent handoff](agent-handoff.md) when resuming in another client. The repair trial is closed. The repaired arm produced one readable continuation out of 30, compared with two for the matched control, and the continuation final set remains sealed.
 

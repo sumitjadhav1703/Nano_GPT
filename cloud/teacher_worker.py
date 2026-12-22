@@ -6,8 +6,8 @@ import math
 import sys
 import time
 
-from storygpt.teach import (describe_prompt, fit_prompt, logic_prompt, parse_description, parse_story, part_request,
-                            write_prompt)
+from storygpt.teach import (describe_prompt, fit_prompt, logic_prompt, open_prompt, parse_description, parse_open,
+                            parse_story, part_request, write_prompt)
 
 CHUNK = 128  # the clock is checked between chunks
 
@@ -25,12 +25,16 @@ def yes_share(output):
 def process(tasks, generate, check):
     """Run one batch. `generate` and `check` take prompts and return texts, and shares of yes."""
     results = [{key: value for key, value in task.items() if key != "example"} for task in tasks]
+    opening = [result for result in results if result["kind"] == "open"]
+    if opening:
+        for result, answer in zip(opening, generate([open_prompt(result["spec"]) for result in opening]), strict=True):
+            result |= parse_open(answer, result["spec"]) or {"failed": "open", "answer": answer}
     writing = [(result, task) for result, task in zip(results, tasks) if task["kind"] == "write"]
     for (result, task), answer in zip(writing, generate([write_prompt(task["spec"], task["example"])
                                                          for _, task in writing]), strict=True):
         story, reason = parse_story(answer, task["spec"])
         result |= {"story": story} if story else {"failed": reason, "answer": answer}
-    telling = [result for result in results if result["kind"] != "judge" and "failed" not in result]
+    telling = [result for result in results if result["kind"] in ("read", "write") and "failed" not in result]
     for result, answer in zip(telling, generate([describe_prompt(result["story"], result["proof_kind"])
                                                  for result in telling]), strict=True):
         parsed = parse_description(answer, result["story"])
@@ -40,7 +44,10 @@ def process(tasks, generate, check):
     for result in results:
         if "failed" in result:
             continue
-        if result["kind"] == "judge":
+        if result["kind"] == "open":
+            questions += [(result, "fit", fit_prompt(result["request"], result["story"])),
+                          (result, "logic", logic_prompt(result["story"]))]
+        elif result["kind"] == "judge":
             questions += [(result, "fit", fit_prompt(result.pop("request"), result["story"])),
                           (result, "logic", logic_prompt(result["story"]))]
         else:
@@ -49,6 +56,13 @@ def process(tasks, generate, check):
     for (target, key, _), share in zip(questions, check([prompt for *_, prompt in questions]), strict=True):
         target[key] = share
     return results
+
+
+def answer_text(text, thinking):
+    """The answer after the model's thinking; empty when it was cut off while still thinking."""
+    if "</think>" in text:
+        return text.split("</think>", 1)[1].strip()
+    return "" if thinking else text
 
 
 def mixed_up(chat, params, count=32):
@@ -67,16 +81,20 @@ def main():
               **worker["options"])
     options = {"chat_template_kwargs": {"enable_thinking": False}, "use_tqdm": False}
 
-    def chat(prompts, settings):
+    def chat(prompts, settings, thinking=False):
         messages = [[{"role": "user", "content": prompt}] for prompt in prompts]
-        return [result.outputs[0] for result in llm.chat(messages, settings, **options)] if messages else []
+        kwargs = options | {"chat_template_kwargs": {"enable_thinking": thinking}}
+        return [result.outputs[0] for result in llm.chat(messages, settings, **kwargs)] if messages else []
 
     print("MODEL_READY", worker["name"], round(seconds - (deadline - time.monotonic())), "s", flush=True)
     wrong = mixed_up(chat, SamplingParams)
     print("MIXED_UP", wrong, "of 32", flush=True)
     if wrong > 3:
         raise SystemExit("Answers that run together damage each other")
-    writing = SamplingParams(temperature=.9, top_p=.95, max_tokens=600)
+    thinking = worker.get("thinking", False)
+    # Qwen3's advice for thinking mode is temperature .6, top_p .95, top_k 20.
+    writing = (SamplingParams(temperature=.6, top_p=.95, top_k=20, max_tokens=3500) if thinking
+               else SamplingParams(temperature=.9, top_p=.95, max_tokens=600))
     asking = SamplingParams(temperature=0, max_tokens=1, logprobs=10)
     spent = {"write": 0.0, "check": 0.0}
     tokens = done = 0
@@ -84,10 +102,10 @@ def main():
     def generate(prompts):
         nonlocal tokens
         begin = time.monotonic()
-        outputs = chat(prompts, writing)
+        outputs = chat(prompts, writing, thinking)
         spent["write"] += time.monotonic() - begin
         tokens += sum(len(output.token_ids) for output in outputs)
-        return [output.text for output in outputs]
+        return [answer_text(output.text, thinking) for output in outputs]
 
     def check(prompts):
         begin = time.monotonic()

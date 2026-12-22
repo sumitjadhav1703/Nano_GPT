@@ -1,6 +1,6 @@
 # NanoGPT open-data experiment
 
-The continuation experiments on this page are closed. The active work and next-agent prompt are in the [agent handoff](agent-handoff.md).
+The continuation experiments on this page are closed. The active work and next-agent prompt are in the [agent handoff](../agent-handoff.md).
 
 The 4,000-step base improved fresh held-out loss to 1.671128 bits per byte. Both it and the released model produced zero readable, relevant continuations on the previous 30-opening blind review. This experiment measures whether broader story data and answer-only supervised training improve those continuations. The [step-3,000 demo](https://nano-gpt-sumitjadhav.streamlit.app/) keeps its weights until a candidate passes the release gate. [Previous experiment](model-improvement.md)
 
@@ -219,4 +219,4 @@ Both arms finished in the same 130.393-second T4 notebook. The control and repai
 | Truncated final character | 0/30 | 0/30 | 0/30 |
 | Mean bits per byte | 1.249842 | 1.249842 | 1.249069 |
 
-The independent reviewer froze all 90 ratings before the key was opened, including consistent ratings for 37 duplicate displays. The repaired arm won three, tied 22, and lost five pairs against each control. In one failure it lost Omar and his pumpkin and repeated “the bug.” The repaired model missed both readability gates. The continuation final set stays sealed. The private decision is `repair/repair-decision.json`. The [prompt-to-story plan](prompt-to-story.md) starts a separate model and release benchmark around whole stories requested in natural language.
+The independent reviewer froze all 90 ratings before the key was opened, including consistent ratings for 37 duplicate displays. The repaired arm won three, tied 22, and lost five pairs against each control. In one failure it lost Omar and his pumpkin and repeated “the bug.” The repaired model missed both readability gates. The continuation final set stays sealed. The private decision is `repair/repair-decision.json`. The [prompt-to-story plan](../prompt-to-story.md) starts a separate model and release benchmark around whole stories requested in natural language.

@@ -47,6 +47,8 @@ At least 96 of 120 sealed requests must give a complete, adherent 100–200 word
 | `tests/cloud_v2_train.py` | Version 2 tests that need a GPU |
 | `nanogpt/`, `notebooks/` | Version 1 code and the current demo |
 | `weights/best.pt` | Version 1 demo checkpoint |
+| `docs/` | Records, research (`docs/research/`) and the version 1 archive (`docs/version-1/`) |
+| `.github/README.md` | The project README that GitHub shows; the root `README.md` is the protected lecture file |
 | `artifacts/` | Private data, weights, ledgers and reviews, ignored by Git |
 
 Run all local tests with:

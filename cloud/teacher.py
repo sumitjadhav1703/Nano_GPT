@@ -1,7 +1,7 @@
 """Let a stronger open model write stories and describe them. Inference only, one model per GPU or one on a TPU.
 
-job: {"seed", "read": [start, count], "write": [start, count], "install": [pip arguments], "wall-seconds",
-      "manifest_sha256", "device": "gpu" or "tpu", "workers": [{"name", "model", "revision", "options"}],
+job: {"seed", "read": [start, count], "write": [start, count], "open": [start, count], optional "simple", "install": [pip arguments], "wall-seconds",
+      "manifest_sha256", "device": "gpu" or "tpu", "workers": [{"name", "model", "revision", "options", optional "thinking" and "devices"}],
       "split": bool}
 With "split" the workers share the tasks. Without it each worker gets all of them, to compare models.
 """
@@ -21,7 +21,7 @@ if tpu:
     subprocess.run([sys.executable, "-m", "pip", "install", "-q", "numpy", "pyarrow", "tokenizers"], check=True)
 import numpy as np
 from storygpt.data import ROW
-from storygpt.teach import PROOF_KINDS, make_spec
+from storygpt.teach import PROOF_KINDS, make_open_spec, make_spec
 from storygpt.tokenizer import END, STORY, StoryTokenizer
 
 started = time.monotonic()
@@ -35,6 +35,8 @@ folder = data_folder(job["manifest_sha256"])
 
 def training_stories(start, count, seed):
     """Stories of the first data pass in the random order of this seed."""
+    if not count:
+        return
     tokenizer = StoryTokenizer.load(folder / "tokenizer.json")
     rows = np.memmap(folder / "train-0.bin", dtype=np.uint16, mode="r").reshape(-1, ROW)
     found = 0
@@ -62,6 +64,10 @@ for number in range(job["write"][0], sum(job["write"])):
     rng = random.Random(f"{job['seed']}:write:{number}")
     tasks.append({"id": f"write-{number}", "kind": "write", "spec": make_spec(rng), "proof_kind": rng.choice(PROOF_KINDS),
                   "example": examples[number]})
+start, count = job.get("open", (0, 0))
+for number in range(start, start + count):
+    tasks.append({"id": f"open-{number}", "kind": "open", "spec": make_open_spec(random.Random(f"{job['seed']}:open:{number}"),
+                                                                                 job.get("simple", False))})
 random.Random(job["seed"]).shuffle(tasks)  # a run that stops early still has both kinds
 reviewed = code / "private/reviewed.json"
 judge = [{"id": f"judge-{row['item']}", "kind": "judge", **row} for row in json.loads(reviewed.read_text())
@@ -84,7 +90,7 @@ with nullcontext() if tpu else GpuMonitor(OUTPUT / "gpu.csv"):
         path = f"/tmp/tasks-{gpu}.jsonl"
         with open(path, "w") as stream:
             stream.writelines(json.dumps(task) + "\n" for task in [*judge, *share])
-        device = job.get("environment", {}) | {"HF_HOME": roomiest + "/hf"} if tpu else {"CUDA_VISIBLE_DEVICES": str(gpu)}
+        device = job.get("environment", {}) | {"HF_HOME": roomiest + "/hf"} if tpu else {"CUDA_VISIBLE_DEVICES": worker.get("devices", str(gpu))}
         environment = os.environ | device | {"PYTHONPATH": str(code), "PYTHONUNBUFFERED": "1",
                                     "VLLM_LOGGING_LEVEL": "WARNING", "TOKENIZERS_PARALLELISM": "false"}
         runs[worker["name"]] = subprocess.Popen(
