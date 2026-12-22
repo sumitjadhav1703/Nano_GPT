@@ -4,18 +4,24 @@ Sumit asked on 22 December 2026 whether to stop the project if the model cannot 
 
 ## Short answer
 
-**Do not stop the project, but stop two things in it.**
+**Training our own small model to follow open requests has reached the limit of free hardware. Stop that line. A working result already exists without training: the untouched Qwen3-14B passes 38 of 60 strict requests, above the first milestone of 30.**
 
 1. **Stop investing in the own 33M model for open requests.**
    - It writes fluent stories but passes 1 to 3 of 60 new requests, and the research says its size is the limit.
    - It stays as the documented from-scratch line.
-2. **Stop trying to fix the data with Qwen3-14B alone.**
-   - Its stories are fully true only 12 to 38% of the time, whatever the prompt.
-   - As a judge it cannot tell true from untrue: precision 29%, the same as the base rate.
+2. **Stop trying to make student data with any helper we can run for free.**
+   - Qwen3-14B, Qwen3-32B and the two 2507 models all write stories that a strict reader finds fully true only 20 to 38% of the time.
+   - None can judge plot logic better than chance. The best measured precision was 0.35, against a base rate of 0.32.
+   - Training a student on that data would copy its faults. Reading every pair by hand does not scale to the thousands of stories a student needs.
+3. **Newer model releases did not help.**
+   - Qwen3-4B-Instruct-2507 passed 19 of 60 and Qwen3-30B-A3B-Instruct-2507 passed 26 of 60, against 38 for the 14B.
+   - Their published writing scores do not carry over to strict request-following.
+4. **What remains is a product, not a research result.**
+   - Serve Qwen3-14B with code checks and best of 4. Code checks alone raise it from 49 to 55 of 60 on tuning.
+   - Report the single-try rate beside the best-of-4 rate.
+   - Hosting it needs a GPU. Hugging Face ZeroGPU is the only free option found. Changing the public demo needs Sumit's approval.
 
-**The goal is still reachable at the milestone level.** The way there is a newer, stronger model family, the 2507 Qwen3 releases, which is being tested now. Code checks and best-of-several then fix the hard demands.
-
-The release gate of 96 of 120 may be out of reach as it is measured today, because the strict reviewers also reject 11 to 25% of real stories. Whether to change the gate is Sumit's decision.
+The release gate of 96 of 120 is probably out of reach as it is measured, because the strict reviewers also reject 11 to 25% of real stories. Whether to change the gate is Sumit's decision.
 
 ## The evidence
 
@@ -36,21 +42,18 @@ The research agrees with these numbers:
 
 So training a student on unfiltered Qwen3-14B stories would copy their faults.
 
-## What changed: newer and stronger models
+## Newer models, tested
 
-Qwen's model cards report large writing gains for the 2507 releases. These are Qwen's own figures, not checked independently.
+Qwen's model cards report large writing gains for the 2507 releases. These are Qwen's own figures.
 
-| Model | Creative Writing v3 | WritingBench | IFEval |
+| Model | Creative Writing v3 | WritingBench | Our strict review 7 |
 |---|---:|---:|---:|
-| Qwen3-4B, thinking off (the one we tested) | 53.6 | 68.5 | 81.2 |
-| Qwen3-4B-Instruct-2507 | 83.5 | 83.4 | 83.4 |
-| Qwen3-30B-A3B-Instruct-2507 | 86.0 | 85.5 | 84.7 |
+| Qwen3-4B, thinking off | 53.6 | 68.5 | 21 of 60 |
+| Qwen3-4B-Instruct-2507 | 83.5 | 83.4 | 19 of 60 |
+| Qwen3-30B-A3B-Instruct-2507 | 86.0 | 85.5 | 26 of 60 |
+| Qwen3-14B-AWQ | | | 38 of 60 |
 
-All are Apache 2.0.
-- The 4B-2507 fits a T4 in fp16 and would be the student.
-- The 30B-A3B-2507 has 30B parameters but uses only 3B for each token, so it is fast. Compressed to 4 bits, it fits across our two T4s and would be the helper.
-
-The research agent also reported Gemma-4-31B and Qwen3.8-27B as stronger story writers and judges. These are newer than our own knowledge and are not verified here. Gemma 4 does not yet run on a T4 without patches, so it would need the Kaggle TPU.
+The benchmark gains do not show on our review: the 2507 models are no better on strict request-following. The research agent also named Gemma-4-31B and Qwen3.8-27B as stronger story writers and judges. They are newer than our own knowledge and not verified here. Gemma 4 does not run on a T4 without patches, so testing it would need the Kaggle TPU. That is the TPU branch, which needs Sumit's approval.
 
 ## Free resources, checked
 
@@ -67,29 +70,25 @@ The research agent also reported Gemma-4-31B and Qwen3.8-27B as stronger story w
 
 Training another model on the outputs of Claude, the assistant that runs these agents, is not allowed under Anthropic's terms. Claude agents are used here only to review and measure, never to write training stories.
 
-## The tests, in order
+## The tests that were run
 
-Each test is cheap and changes the next step.
+1. **The 2507 models, untouched** (`storygpt-v2-ladder-2507`, blind review 7). 4B-2507 passed 19 of 60 and 30B-A3B-2507 passed 26 of 60; the 14B passed 38 of 60 under the same reviewers. Not used.
+2. **Qwen3-32B as helper and judge** (`storygpt-v2-open-32b`, `storygpt-v2-judge-32b`). As a writer it kept 216 of 300 stories against 175 for the 14B, but a blind reader found as few fully true: 14 against 10 of 50, within chance. As a judge its precision was 0.35 against a base rate of 0.32. Not used.
 
-1. **Running now: the 2507 models, untouched** (`storygpt-v2-ladder-2507`).
-   - Qwen3-4B-Instruct-2507 and Qwen3-30B-A3B-Instruct-2507 write 4 stories for each of the 60 tuning and 200 dev requests.
-   - Code checks, then the same blind review as review 6.
-   - If the 4B-2507 passes 30 of 60 untouched, the first milestone is met before any training.
-2. **Running now: Qwen3-32B as helper and judge** (`storygpt-v2-open-32b`, `storygpt-v2-judge-32b`).
-   - It writes on the same 300 simple specs as the 14B, and judges the 300 pairs that readers already labelled.
-   - **Result:** as a writer it kept 216 of 300 against 175 for the 14B, but read fully true only 14 of 50 against 10 of 50, within chance. As a judge its precision was 0.35 against a base rate of 0.32. It is not the answer.
-3. **If the 30B-A3B-2507 writes much truer stories than the 14B,** it becomes the helper.
-   - Its stories go through code checks and best-of-4.
-   - Each kept pair is read for one located fault, and the fault is rewritten.
-   - A judge is used only if it beats the base rate by a clear margin on the 300 labels.
-4. **LoRA fine-tune of the best student** on the cleanest few thousand pairs. Then measure on dev, and report the single-try rate beside the best-of-4 rate.
-5. **Ask Sumit about the gate.** With the reviewers passing 75 to 89% of real stories, a measured 80% is close to the ceiling. One option is to keep the reviewers and calibrate the gate against the real-story pass rate.
+## Options left
+
+| Option | Cost | Expected gain | Needs approval |
+|---|---|---|---|
+| Serve Qwen3-14B with code checks and best of 4 on a Hugging Face ZeroGPU Space | A few hours of work | A demo that passes about 60% on a single try | Yes: changes the public demo |
+| Gemma-4-31B on the Kaggle TPU as writer and judge | 1 TPU hour for a smoke test | Unknown. It is the only free model with a published judge score well above ours | Yes: TPU branch |
+| LoRA-tune Qwen3-1.7B or 4B on the few hundred hand-read true pairs | 2–4 GPU hours | Small. A few hundred pairs teach style, not plot logic | No |
+| Stop and write up the study | None | A clear record of what free hardware can and cannot do | No |
 
 ## When to stop
 
-Stop the request-following goal, and keep the project as a documented study, if all of these hold:
-- the best untouched 2507 student passes fewer than about 20 of 60;
-- no helper writes more than about half its stories fully true;
-- no judge beats the base rate.
+These were the stop conditions set before the tests:
+- the best untouched 2507 student passes fewer than about 20 of 60 (**met**: 19 of 60);
+- no helper writes more than about half its stories fully true (**met**: at most 38%);
+- no judge beats the base rate (**met**: 0.35 against 0.32).
 
-Then the free hardware cannot reach the goal, and more effort would not change that.
+All three now hold. Training a small student of our own cannot reach the goal on free hardware. The working answer is the untouched 14B with code checks.

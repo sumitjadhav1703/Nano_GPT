@@ -15,7 +15,7 @@ Version 2 takes an English request and writes a complete 100–200 word story. I
 | 7. One 8.5-hour training run | Done in 7.95 hours |
 | 8. Blind review on the 60 development requests | Done: 2 of 60 passed, below the milestone of 30 |
 | 9. Request-following fine-tunes, copying test, ready-made SmolLM2 | Done: at most 3 of 60 passed |
-| 10. [Research and new plan](research/improvement-research.md): fresh test set, size ladder, varied data, LoRA, DPO | Fresh test set and size ladder done; helper data in progress |
+| 10. [Research and new plan](research/improvement-research.md): fresh test set, size ladder, varied data, LoRA, DPO | Fresh test set, size ladder, helper trials, 32B and 2507 tests done. Student training stopped: no free helper writes true enough data ([decision](research/next-steps.md)) |
 
 The long run starts only after steps 3 to 6 pass. Merging to `main`, changing the public demo, opening the 120 sealed requests and starting a second long run each need Sumit's approval.
 
@@ -171,6 +171,40 @@ Two separate reviewers scored 77 shuffled items: 60 single attempts, 2 stories w
 - In 1,500 sampled rows per pass, about 2,600 requests each, requests share 46% of their content words with their own story and 7% with another story, in all five passes.
 - Cached generation matches full scoring within 0.00002.
 - On 40 validation stories per group, the right request lowers the TinyStories loss from 0.928 to 0.783 nats per token for plots, but only from 0.976 to 0.953 for required words.
+
+### 2507 models and blind review 7, 22 December 2026
+
+`storygpt-v2-ladder-2507` ran Qwen3-4B-Instruct-2507 (revision `cdbee75f`) on one T4 and Qwen3-30B-A3B-Instruct-2507-AWQ (`ELVISIO`, revision `9f41ff70`) across both, untouched, four tries each on the 60 tuning and 200 dev requests.
+- Version 1 failed when `pip install vllm==0.32.0` passed the 1,200 s limit. Past installs took 61 to 666 s, and the limit is now 2,400 s.
+- Version 2 completed in 1,373 s with the install taking 138 s, and its hashes matched.
+- Output sha256: `3dcc361a…`, `bb361d67…`, `e66145f5…`.
+
+| Model | Code checks, tuning, first try / best of 4 | Dev, first try / best of 4 |
+|---|---|---|
+| Qwen3-4B | 46 / 52 of 60 | 162 / 175 of 200 |
+| Qwen3-14B-AWQ | 49 / 55 | 149 / 175 |
+| Qwen3-4B-Instruct-2507 | 48 / 52 | 140 / 174 |
+| Qwen3-30B-A3B-Instruct-2507 | 41 / 52 | 141 / 171 |
+
+**Blind review 7** had two new reviewers and the review 6 prompt and rubric. They scored the first tries of all four models on the 60 tuning requests, plus the 12 real stories of review 6.
+- `blind.csv` `37b6a584…`; scores-m `59653fe6…`; scores-n `8cba2dd8…`. The hashes were frozen before the key was opened.
+- The reviewers agreed on pass or fail for 227 of 252 items.
+
+| Model | Strict pass (both reviewers, code checks) | 95% range |
+|---|---:|---|
+| Qwen3-14B-AWQ | **38 of 60** | 51–74% |
+| Qwen3-30B-A3B-Instruct-2507 | 26 of 60 | 32–56% |
+| Qwen3-4B | 21 of 60 | 24–48% |
+| Qwen3-4B-Instruct-2507 | 19 of 60 | 21–44% |
+| Real stories | 9 of 12 | 47–91% |
+
+Paired tests:
+- The 14B beats the 30B-A3B-2507 (16 against 4, p = 0.012) and the 4B-2507 (24 against 5, p < 0.001).
+- The 4B-2507 does not beat the old 4B (10 against 12, p = 0.83).
+
+So the large Creative Writing and WritingBench gains on Qwen's model cards do not show up on our strict request-following review. Review 6 had found the same order: the 14B passed 37 of 60 and the 4B 24 of 60.
+
+**Decision.** The untouched Qwen3-14B-AWQ stays the best model we can run for free. It passes 38 of 60, above the first milestone of 30, on a single try. The 2507 models are not used.
 
 ### Qwen3-32B as helper and judge, 22 December 2026
 
