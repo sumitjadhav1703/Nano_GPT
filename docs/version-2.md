@@ -172,6 +172,23 @@ Two separate reviewers scored 77 shuffled items: 60 single attempts, 2 stories w
 - Cached generation matches full scoring within 0.00002.
 - On 40 validation stories per group, the right request lowers the TinyStories loss from 0.928 to 0.783 nats per token for plots, but only from 0.976 to 0.953 for required words.
 
+### Open helper trials 2 and 3, thinking, and reading, 22 December 2026
+
+**Result: the helper's pairs are not true enough to train on. Thinking did not fix them, and the big data job was not started.**
+
+| Job | Change | Kept by code | Read fully true |
+|---|---|---:|---:|
+| `storygpt-v2-open-trial` v2 | Length target and each demand as a rule | 121 of 600 | 31 of 100 |
+| `storygpt-v2-open-trial` v3 | Sentence count, longer who-is-who line | 348 of 600 | 12 of 50 |
+| `storygpt-v2-open-think` v1 | The same as v3, with the helper thinking | 77 of 200 | 15 of 50 |
+
+- All three jobs exited with code 0, and their files match the receipts. None of the kept requests comes close to a test request.
+- Each reading was done by one independent agent, which judged the request, plot rule, demands, logic and form.
+- The v3 and thinking pairs were read blind, mixed together, on the same 50 specs. 11 were true only with thinking and 8 only without, which is within chance. Thinking used about 650 tokens per task and was about 3 times slower.
+- The helper's own yes/no fit and logic checks did not tell true from untrue (AUC 0.52 and 0.60 on the 100 v2 pairs).
+- The main faults were contradictions and impossible events, plot rules missed or reversed, and endings that do not follow. Pairs with a set place did worst: 7 of 42 true in v2.
+- Next tests: a checklist judge with thinking on the 200 read pairs (`storygpt-v2-judge-test`), and simple specs with one thing, no place and at most one word demand (`storygpt-v2-open-simple`, commit `7f0dc7e`).
+
 ### Size ladder and blind review 6, 22 December 2026
 
 **Result: quality rises steeply with size, and no Qwen3 small enough for the free demo passes many requests untouched.** None of these models was trained by us. They are untouched Qwen3 models (Apache 2.0, thinking off), so **they are not trained from scratch**.
