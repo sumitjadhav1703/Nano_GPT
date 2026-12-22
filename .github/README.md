@@ -1,100 +1,179 @@
-# NanoGPT: a small model that writes children's stories on request
+![A giant ChatGPT robot says "I predict tokens." A tiny NanoGPT robot on a workbench waves back and says "Me too."](../assets/banner.webp)
 
-NanoGPT is a research project to build and deploy a small language model that takes a plain-English request, such as *"a bathtub that refuses to be filled, and only laughter can fix it, in 100 to 200 words"*, and writes a complete, sensible children's story that does what was asked.
+# NanoGPT
 
-Everything is trained on free cloud GPUs (Kaggle and Colab). Nothing trains on a laptop, and no paid service is used. Every result is measured against private test requests by blind reviewers, and reported as counted.
+A small language model, trained from scratch on free GPUs, that is learning to write children's stories. This page tells how far it got, what failed, and what we would try next.
 
-[**Try the public demo**](https://nano-gpt-sumitjadhav.streamlit.app/). It still runs version 1, which continues a story opening one byte at a time.
+[![Live demo](https://img.shields.io/badge/live_demo-try_it-1d3fbf)](https://nano-gpt-sumitjadhav.streamlit.app/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-1d3fbf)](../LICENSE)
+[![Python 3.13](https://img.shields.io/badge/python-3.13-1d3fbf)](../requirements-dev.txt)
 
-## Status
+[![The NanoGPT demo. The visitor's opening is in bold, and the letters the model was unsure of are marked in yellow.](../assets/demo.png)](https://nano-gpt-sumitjadhav.streamlit.app/)
 
-| Version | Model | Result on 60 unseen requests (strict blind review) |
-|---|---|---|
-| 1 | Karpathy lecture decoder, 1M parameters, bytes | 0 of 60 readable stories |
-| 2 | Own 33M decoder trained from scratch on 2.8B tokens | 2 of 60; at most 3 of 60 after request fine-tunes |
-| 2 | SmolLM2-360M, fine-tuned | 1 of 60 |
-| Reference | Untouched Qwen3 0.6B / 1.7B / 4B / 14B | 0 / 8 / 24 / 37 of 60 (review 6); 4B 21, 14B 38 (review 7) |
-| Reference | Untouched Qwen3-4B-2507 / 30B-A3B-2507 | 19 / 26 of 60 (review 7) |
-| Reference | Real stories, as a check on the reviewers | 9 of 12 |
+## What is this?
 
-The first milestone is 30 of 60. The release gate is 96 of 120 sealed requests.
+ChatGPT works by guessing the next small piece of text, over and over. So does this. Ours is just tiny, and it fits on a workbench.
 
-**What we learned:**
-- A model trained from scratch at the size free GPUs allow writes fluent stories. It fails on new requests: plot rules, roles, endings and world logic. Those skills rise steeply with model size.
-- Only the untouched Qwen3-14B clears the first milestone. It passes 38 of 60 on a single try, and it is not trained by us.
-- Teaching a smaller student fails on data. Every helper we can run for free (Qwen3 14B, 32B and the 2507 releases) writes stories that a careful reader finds fully correct only 20 to 38% of the time. None of them can judge plot logic better than chance.
-- Newer releases with much higher published writing scores did no better on our strict review.
-- The decision and the remaining options are in [Can the project still succeed?](../docs/research/next-steps.md).
+We started with a model that knew nothing. Its weights were random numbers. Then we showed it simple children's stories until it could write its own. All training ran on the free GPUs that Kaggle and Colab give away, and we paid for nothing.
 
-The details are in the [version 2 record](../docs/version-2.md) and [research](../docs/research/).
+The goal is to ask for a story in plain English, such as *"a bathtub that refuses to be filled, and only laughter can fix it"*, and get back a complete story that makes sense. We are not there yet. We kept a record of every attempt, including the ones that went badly.
 
-## How it works
+## Version 1: learning to spell
 
-```text
-request ──► code reads the demands it can check (length, words, counts, paragraphs)
-        ──► model writes a short plan, then the story
-        ──► code checks the story; best of several tries
+The first model has 890,368 parameters, which are the numbers it adjusts while it learns. It uses the code from [Andrej Karpathy's GPT lecture](https://github.com/karpathy/ng-video-lecture) and reads one byte at a time, so roughly one letter at a time. It had to learn spelling before it could learn anything about stories.
+
+Give it "Once upon a time, a fox found" and it carries on:
+
+> **Once upon a time, a fox found** lone little brighty with her seard she very her mom. They unce said they ally enjealhing and are they peept of to their from to
+
+It has the rhythm of a bedtime story, some invented words and no sense at all. This is the model in the live demo, so you can get your own nonsense from it.
+
+We then trained it for much longer, on more data, with room for whole stories. In the last test, 0 of 60 were readable. Our mistake was simple: we kept changing the data and never questioned the model. It was too small, and reading letter by letter gave it too many chances to slip. The full list of mistakes is in [the version 1 story](../docs/version-1.md).
+
+## Version 2: learning to tell a story
+
+So we started again and wrote a new model with 33 million parameters, about 37 times bigger. It reads chunks of words instead of single letters. It trained for just under 8 hours on two free GPUs and read 2.8 billion of those chunks, going over its stories five times.
+
+We asked for a story of at least 100 words with this idea: *"A bird takes a sleeping man's tie for her nest, and he kindly lets her keep it."*
+
+> Once upon a time, there was a man with a tie. The man was very tired. He wanted to sleep, but he had to tie his tie first.
+>
+> While he was sleeping, a little bird came by. The bird saw the tie and thought it was a nest. The bird wanted to live in the tie. So, the bird took the tie and flew away.
+>
+> The man woke up and saw his tie was gone. He was sad and went to look for it. He found the little bird in a tree. The man asked the bird, "Why did you take my tie?" The bird said, "I needed a new nest. I am sorry." The man smiled and let the bird keep the tie.
+
+Real words, real sentences, a beginning and an end. We picked that one because it is good. This one, about a girl named Martha, shows the usual problem:
+
+> She had a big, red ball. [...] Tom had a small, blue ball. Martha wanted to play with Tom's ball. [...] Martha gave the big, red ball back to Tom. Tom said, "Thank you for giving my ball back."
+
+That was Martha's ball. The model writes smoothly and then loses track of who owns what. On 60 requests it had never seen, 2 stories passed our strict check.
+
+## What we tried next
+
+| Idea | What happened |
+|---|---|
+| Fine-tune it on new, more varied requests | 3 of 60 passed, against 2 before |
+| Let it write a short plan first | 2 of 60. The plan was not the weak part |
+| Teach it to copy unusual words, using made-up ones | It copied better, but still 3 of 60 |
+| Start from a small ready-made model (SmolLM2) | 1 of 60 |
+| Have a bigger model write stories for open requests | At best 38 of 100 were fully correct, too few to learn from |
+| Have a bigger model grade the stories | It passed most stories, good or bad |
+
+## What we studied and left out
+
+These ideas are popular, but we decided against them here:
+
+| Idea | Why we left it out |
+|---|---|
+| Mixture of Experts, many small specialists in one model | It helps a model remember more facts. Ours fails at logic |
+| Long "thinking" before the answer | It tends to hurt models this small, and it is slow on a free server |
+| Training the same model for longer | It had already read about four times the usual amount for its size |
+| Learning from rewards or preferences | It strengthens what a model can already do. Ours passed too few stories to learn from |
+| Letting the model correct itself | Small models are poor judges of their own work |
+
+The papers and numbers behind each choice are in [the research pages](../docs/research/).
+
+## Where it stands
+
+![Bar chart of story requests passed out of 60. NanoGPT version 2: 3. Qwen3-0.6B: 0. Qwen3-1.7B: 8. Qwen3-4B: 24. Qwen3-14B: 37. The first milestone is 30.](../assets/results.svg)
+
+Among these Qwen3 models, bigger ones did better. The only model we reviewed that passed our first milestone is Qwen3-14B, with 37 of 60 and then 38 of 60 in the next review. **We did not train that one.** It is Alibaba's open model, which we ran in a compressed version.
+
+Our own model writes fluent little stories but rarely follows a new request. On free hardware, we think that is close to its limit. [The decision page](../docs/research/next-steps.md) has the full argument.
+
+---
+
+## Quick start
+
+From here on it gets more technical. You need [uv](https://docs.astral.sh/uv/) and nothing else. A normal laptop is enough, because none of this trains a model.
+
+```bash
+git clone https://github.com/sumitjadhav1703/Nano_GPT.git
+cd Nano_GPT
 ```
 
-- **Model** (`storygpt/model.py`): the Qwen3 decoder design with RMSNorm, rotary positions, SwiGLU and tied embeddings. 33M parameters, width 512, 10 layers, 8 heads, context 512.
-- **Tokenizer** (`storygpt/tokenizer.py`): a cased byte-level BPE of 4,096 tokens.
-- **Requests and checks** (`storygpt/requests.py`, `storygpt/checks.py`): turn a request into constraints the code can verify, and check a story against them.
-- **Training** (`storygpt/train.py`): fp16 mixed precision with loss scaling, resumable checkpoints, data-parallel over two T4s through `torchrun`.
-- **Helper data** (`storygpt/teach.py`, `cloud/teacher*.py`): a larger Qwen3 writes request, plan and story triples. Code refuses any answer whose demands do not read back exactly.
-- **Evaluation** (`storygpt/review.py`): blind review files, frozen score hashes before the key is opened, and paired tests between models.
+Run the demo:
 
-## Repository layout
+```bash
+uv run --no-project --python 3.13 --with-requirements requirements-dev.txt streamlit run nanogpt/app.py
+```
 
-| Path | Contents |
-|---|---|
-| `storygpt/` | Version 2 library: model, tokenizer, data, requests, checks, generation, training, fine-tuning and helper tasks |
-| `cloud/` | Kaggle job scripts: data build, training, fine-tunes, helper data, the size ladder, and the notebook renderer |
-| `tests/` | Local tests (`test_v2_*.py` for version 2) and GPU-only tests in `cloud_v2_train.py` |
-| `nanogpt/`, `notebooks/`, `weights/` | Version 1 code, the Streamlit demo and its checkpoint |
-| `docs/` | [Documentation](../docs/README.md): records, research and the version 1 archive |
-| `tooling/codex/` | Agent configuration templates |
-| `gpt.py`, `bigram.py`, `input.txt`, `more.txt`, `README.md` | Andrej Karpathy's original lecture files, kept byte for byte; version 1 checks their hashes |
-| `artifacts/` | Private corpora, weights, job folders, sealed requests and reviews. Ignored by Git and never published |
-
-## Getting started
-
-These commands need only a CPU and finish in a few minutes. They do not train.
+Run the tests:
 
 ```bash
 uv run --no-project --python 3.13 --with-requirements requirements-dev.txt python -m unittest discover -s tests
 ```
 
-Run the version 1 demo locally:
+The demo uses the version 1 model, which is included in `weights/best.pt`. The version 2 weights are not published.
 
-```bash
-uv run --no-project --python 3.11 --with-requirements nanogpt/requirements.txt streamlit run nanogpt/app.py
+## How version 2 works
+
+```text
+your request
+    |
+    v
+code notes what it can check: length, required words, paragraphs
+    |
+    v
+the model writes several stories
+    |
+    v
+code picks the first one that passes the checks, or the closest
 ```
 
-### Running a cloud job
+| Part | Version 1 | Version 2 |
+|---|---|---|
+| Parameters | 890,368 | 33,238,784 |
+| Shape | 4 layers, 4 heads, width 128 | 10 layers, 8 heads, width 512 |
+| Design | Karpathy's lecture decoder | RMSNorm, rotary positions, SwiGLU, QK-norm, tied embeddings |
+| Reads | Single bytes | Byte-level BPE with 4,096 tokens |
+| Context | 256 bytes | 512 tokens |
+| Data | TinyStories | TinyStories V2 and about 15% SimpleStories |
+| Training | 3,000 steps | 47,300 steps, 7.95 hours on two T4s |
+| Validation loss | 1.765 bits per byte | 1.3068 nats per token |
 
-Training and generation run on Kaggle. A job is a private folder under `artifacts/storygpt-v2/` with a `job.json`.
+The two losses use different units and different text, so do not compare them.
 
-```bash
-uv run --no-project --python 3.13 python cloud/render.py artifacts/storygpt-v2/JOB
-kaggle kernels push -p artifacts/storygpt-v2/JOB
-```
+## How we check the stories
 
-Each job writes a receipt with file hashes. `artifacts/storygpt-v2/fetch.sh` downloads the output and checks the hashes. Check the job's state before launching it, so that nothing runs twice. Kaggle runs at most two GPU jobs at once.
+A story passes only if it follows the request, has a proper ending and meets the length and word rules. For version 2, two reviewers score every story without knowing which model wrote it. We lock their scores before looking at the answers.
 
-## Rules
+We also mix in stories from the datasets, to check the reviewers themselves. In the last review 9 of 12 of those passed, so the test is strict even for good writing. The reviewers are AI models, not people, and that is a real limit of these results. A final set of 120 requests stays sealed until there is a model worth testing on it.
 
-- Every optimizer step runs on a free cloud GPU, including steps inside tests.
-- The original lecture files stay unchanged. `gpt.py` and `bigram.py` start training when imported, so they are never imported or run.
-- Private data stays in `artifacts/`. Credentials stay out of files and logs.
-- The 120 sealed test requests stay closed until one final model is frozen and the owner approves.
-- Changing the public demo, merging to `main` and starting long runs need the owner's approval.
+The exact rules are in [the scoring guide](../docs/prompt-to-story.md#release-gate).
 
-The full working rules for agents are in [AGENTS.md](../AGENTS.md).
+## Find your way around
 
-## Credits
+| Path | What is inside |
+|---|---|
+| [`storygpt/`](../storygpt) | Version 2: model, tokenizer, data, training, writing and checking stories |
+| [`nanogpt/`](../nanogpt) | Version 1 and the Streamlit demo |
+| [`cloud/`](../cloud) | Scripts for the Kaggle GPU jobs |
+| [`tests/`](../tests) | Tests for both versions |
+| [`docs/`](../docs/README.md) | Every run, result and research note |
+| `gpt.py`, `bigram.py`, `input.txt`, `more.txt`, `README.md` | Karpathy's original lecture files, unchanged. Do not import the two Python files: they start training |
 
-- The version 1 decoder and the root lecture files come from [Andrej Karpathy's nanoGPT lecture](https://github.com/karpathy/ng-video-lecture) (MIT).
-- Version 2's design follows the [Qwen3](https://arxiv.org/abs/2505.09388) decoder. The helper and student models are Qwen3 (Apache 2.0).
-- Story data comes from [TinyStories](https://huggingface.co/datasets/roneneldan/TinyStories) (CDLA-Sharing-1.0) and [SimpleStories](https://huggingface.co/datasets/SimpleStories/SimpleStories) (MIT).
+New here? Read [version 1](../docs/version-1.md) for the mistakes, then the [version 2 record](../docs/version-2.md) for the details.
 
-This repository has no licence file of its own yet. The lecture files keep their MIT notice in the root `README.md`.
+## Future scope
+
+These are ideas, not promises:
+
+- A demo that takes a request and writes the whole story, using Qwen3-14B with our code checks on a free Hugging Face Space
+- A bigger model of our own, 90 to 125 million parameters, trained from scratch on a free Kaggle TPU
+- Better practice stories, from a stronger helper model or from the pairs we checked one by one
+- Longer stories, from 300 to 600 words
+
+## Contributing
+
+Questions, bug reports and ideas are welcome as [issues](https://github.com/sumitjadhav1703/Nano_GPT/issues). For a code change, run the tests first and leave the five lecture files as they are. Training belongs on a free cloud GPU, and our own training scripts refuse to start without one.
+
+## Acknowledgements
+
+Thank you to [Andrej Karpathy](https://karpathy.ai/zero-to-hero.html), whose lecture started this project and whose [nanoGPT](https://github.com/karpathy/nanoGPT) README inspired this page. This is an independent project, and it is not connected to his repository or to OpenAI.
+
+The stories come from [TinyStories](https://huggingface.co/datasets/roneneldan/TinyStories) and [SimpleStories](https://huggingface.co/datasets/SimpleStories/SimpleStories), and Qwen3-14B wrote some extra practice stories. Version 2 follows the [Qwen3](https://arxiv.org/abs/2505.09388) design, and we tested against the Qwen3 and [SmolLM2](https://huggingface.co/HuggingFaceTB/SmolLM2-360M-Instruct) models. Kaggle and Google Colab supplied the GPUs.
+
+## License
+
+[MIT](../LICENSE) for the code in this project. The five lecture files are Andrej Karpathy's, under the MIT license named in the root `README.md`. The datasets keep their own licenses: CDLA-Sharing-1.0 for TinyStories and MIT for SimpleStories.
