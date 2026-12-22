@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 from storygpt.checks import check_story, constraints_from_request
 from storygpt.data import Embargo, NearMatches, ROW, pack
-from storygpt.finetune import accepted, main
+from storygpt.finetune import accepted, helper_document, main
 from storygpt.generate import PLAN
 from storygpt.tokenizer import END, REQUEST, STORY, StoryTokenizer, train_tokenizer
 from storygpt.train import verify_data
@@ -81,6 +81,41 @@ class AcceptedTests(unittest.TestCase):
 
     def test_judge_rows_are_not_training_data(self):
         self.assertEqual(self.keep({"id": "judge-1", "kind": "judge", "fit": 1}), ([], {}))
+
+    def open_row(self, **changes):
+        return {"id": "open-7", "kind": "open", "story": self.write["story"], "plan": ["Ana finds a key", "The door opens"],
+                "request": "a story about a key that opens the sky, 100 to 200 words",
+                "constraints": {"word_min": 100, "word_max": 200, "required_terms": ["key"], "exact_term_counts": {},
+                                "forbidden_terms": []}, "fit": .2, "logic": .1} | changes
+
+    def test_open_answers_keep_their_own_request_and_plan(self):
+        items, reasons = self.keep(self.open_row())
+        self.assertEqual(reasons, {"answers": 1, "kept_open": 1})
+        self.assertEqual((items[0]["request"], items[0]["events"], items[0]["story"]),
+                         (self.open_row()["request"], ["Ana finds a key", "The door opens"], self.write["story"]))
+
+    def test_open_answers_are_left_out_for_the_same_reasons(self):
+        story = self.write["story"]
+        for reason, rows, options in (
+                ("request", [self.open_row(request="a zebra with an umbrella")], {}),
+                ("near_duplicate_of_validation", [self.open_row()], {"held_out": [story.replace("red", "blue")]}),
+                ("dropped", [self.open_row()], {"dropped": {"open-7"}}),
+                ("open", [{"id": "x", "kind": "open", "failed": "open"}], {}),
+                ("exact_duplicate", [self.open_row(), self.open_row(id="open-8")], {})):
+            with self.subTest(reason):
+                items, reasons = self.keep(*rows, **options)
+                self.assertEqual((reasons[reason], len(items)), (1, len(rows) - 1))
+
+    def test_an_open_answer_is_trained_with_its_own_words_and_plan(self):
+        tokenizer = train_tokenizer([self.write["story"], self.open_row()["request"], "Ana finds a key; The door opens"], 400)
+        item, = self.keep(self.open_row())[0]
+        for form, tail in (("story", ""), ("plan", f"{PLAN} Ana finds a key; The door opens.")):
+            with self.subTest(form):
+                document, claims = helper_document(item, form, random.Random(1), tokenizer, lambda q, s, rng: (q, s))
+                middle, end = document.index(STORY), document.index(END)
+                self.assertEqual(tokenizer.decode(document[1:middle]), self.open_row()["request"] + tail)
+                self.assertEqual(tokenizer.decode(document[middle + 1:end]), self.write["story"])
+                self.assertEqual(claims, {"word_min": 100, "word_max": 200, "required_terms": ["key"]})
 
 
 class BuildTests(unittest.TestCase):

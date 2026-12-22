@@ -44,20 +44,25 @@ def accepted(rows, fit, near, embargo, dropped=frozenset()):
         if "failed" in row or row["id"] in dropped:
             reasons[row.get("failed", "dropped")] += 1
             continue
-        story, written = row["story"], row["kind"] == "write"
-        parts = {name: text for name, text in row["parts"].items() if (row["fits"][name] or 0) >= fit
-                 and not false_names(text, story) and not embargo.hits(text, story)
-                 and not (written and name == "about" and wrong_hero(text, row["spec"]["who"]))}
-        if not parts.keys() & {"about", "start"}:
+        story, written, own = row["story"], row["kind"] == "write", row["kind"] == "open"
+        if own:  # an open answer brings its own request, already read back by code on the GPU
+            parts = {} if embargo.hits(row["request"], story) else {"request": row["request"]}
+        else:
+            parts = {name: text for name, text in row["parts"].items() if (row["fits"][name] or 0) >= fit
+                     and not false_names(text, story) and not embargo.hits(text, story)
+                     and not (written and name == "about" and wrong_hero(text, row["spec"]["who"]))}
+        if not parts.keys() & {"about", "start", "request"}:
             reasons["request"] += 1
-        elif written and near.matches(story):
+        elif (written or own) and near.matches(story):
             reasons["near_duplicate_of_validation"] += 1
         elif story_key(story) in seen:
             reasons["exact_duplicate"] += 1
         else:
             seen.add(story_key(story))
             reasons[f"kept_{row['kind']}"] += 1
-            items.append({"id": row["id"], "story": story, "events": row["events"], "parts": parts,
+            items.append({"id": row["id"], "story": story, "events": row["plan"], "request": row["request"],
+                          "constraints": row["constraints"]} if own else
+                         {"id": row["id"], "story": story, "events": row["events"], "parts": parts,
                           "terms": row["spec"]["terms"] if written else []})
     return items, dict(reasons)
 
@@ -90,7 +95,10 @@ def swapped(request, story, rng, share, embargo, count, tokenizer):
 
 def helper_document(item, form, rng, tokenizer, change):
     """The token list of one helper story, or None when the request or the plan is too long to be used."""
-    request, claims = finish(join_parts(item["parts"], rng), item["story"], rng, item["terms"])
+    if "request" in item:
+        request, claims = item["request"], {name: value for name, value in item["constraints"].items() if value}
+    else:
+        request, claims = finish(join_parts(item["parts"], rng), item["story"], rng, item["terms"])
     if len(tokenizer.encode(request)) > MAX_REQUEST_TOKENS:
         return None, claims
     if form == "plan":

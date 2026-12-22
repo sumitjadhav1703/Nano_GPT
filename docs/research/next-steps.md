@@ -84,6 +84,38 @@ Training another model on the outputs of Claude, the assistant that runs these a
 | LoRA-tune Qwen3-1.7B or 4B on the few hundred hand-read true pairs | 2–4 GPU hours | Small. A few hundred pairs teach style, not plot logic | No |
 | Stop and write up the study | None | A clear record of what free hardware can and cannot do | No |
 
+## Making our own model better
+
+Sumit made the goal clear on 22 December: the project is the model built from scratch, not a ready-made model on a page. So the question is what is still untried inside our own model. Two levers remain.
+
+**1. Many more, and more varied, requests in its training.**
+- The fine-tunes so far used 3,104 helper stories, built from 71 objects, 72 places and 45 goals.
+- The new open data has a random premise, twist and voice for every request, and a plan before each story.
+- The TinyStories authors trained their instruction models on requests for every story in the corpus, not on a small set at the end. Our model saw requests only in a short fine-tune.
+- Test now: two data jobs (`storygpt-v2-open-big-1` and `-2`) write about 5,000 to 6,000 new pairs with this week's last GPU hours. Then the 33M model is fine-tuned on them in two arms, story only and plan then story, and measured on the dev requests and a blind review.
+- Expected gain (an estimate): small. On the request style it was trained on, the 33M model passed only 7 of 40 while its helper passed 36 of 40. So data alone does not close the gap.
+
+**2. A bigger model of our own, trained from scratch, with requests from the start.**
+- The same code (`storygpt/model.py`) scales by changing `Config`.
+- The long run reached about 98,000 tokens a second on two T4s for 33M parameters, about 19 TFLOPS in use.
+
+| Own model | Shape | Tokens (about 20 per parameter) | Time on two T4s (estimate) |
+|---|---|---:|---:|
+| 33M (now) | width 512, 10 layers | 2.8B | 7.95 h (measured) |
+| about 90M | width 768, 12 layers | 1.8B | about 13 h |
+| about 125M | width 768, 18 layers | 2.5B | about 26 h |
+
+- About 90M fits one week of Kaggle GPU hours, across two sessions with the tested resume.
+- The new open requests would be mixed into pretraining at a few percent, so the model learns requests all along.
+- Expected gain (an estimate): better copying of names and words, fewer role swaps, but not 30 of 60. The untouched Qwen3-0.6B passed 0 and 1.7B passed 8, though they are general models, not story models.
+- This is a big from-scratch run, so it needs Sumit's approval.
+
+**Ruled out for our own model:**
+- More passes over the same data: the loss was flat.
+- Mixture of Experts: see [thinking and pretraining](thinking-and-pretraining.md).
+- Thinking: it hurts models of 3B or less.
+- A much larger model on the Kaggle TPU: needs a JAX port first, because PyTorch/XLA is deprecated.
+
 ## When to stop
 
 These were the stop conditions set before the tests:
