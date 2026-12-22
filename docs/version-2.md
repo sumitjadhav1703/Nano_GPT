@@ -1,6 +1,6 @@
 # Version 2: a modern story model, trained from scratch
 
-Version 2 takes an English request and writes a complete 100–200 word story. It replaces the version 1 model, tokenizer, data and training recipe. [Version 1](version-1.md) explains why. The [story quality research](story-quality-research.md) has the evidence behind the change of direction.
+Version 2 takes an English request and writes a complete 100–200 word story. It replaces the version 1 model, tokenizer, data and training recipe. [Version 1](version-1.md) explains why. The [story quality research](research/story-quality-research.md) has the evidence behind the change of direction.
 
 ## Task list
 
@@ -15,7 +15,7 @@ Version 2 takes an English request and writes a complete 100–200 word story. I
 | 7. One 8.5-hour training run | Done in 7.95 hours |
 | 8. Blind review on the 60 development requests | Done: 2 of 60 passed, below the milestone of 30 |
 | 9. Request-following fine-tunes, copying test, ready-made SmolLM2 | Done: at most 3 of 60 passed |
-| 10. [Research and new plan](improvement-research.md): fresh test set, size ladder, varied data, LoRA, DPO | Fresh test set and size ladder done; helper data in progress |
+| 10. [Research and new plan](research/improvement-research.md): fresh test set, size ladder, varied data, LoRA, DPO | Fresh test set and size ladder done; helper data in progress |
 
 The long run starts only after steps 3 to 6 pass. Merging to `main`, changing the public demo, opening the 120 sealed requests and starting a second long run each need Sumit's approval.
 
@@ -411,7 +411,7 @@ Two new reviewers scored 132 shuffled single attempts at temperature 0.7. A pass
 
 The scripts and frozen scores are private in `artifacts/storygpt-v2/`.
 
-**Next step, approved on 21 December 2026:** train on more kinds of requests, with a new unseen test. The research and the plan are in [request-following.md](request-following.md).
+**Next step, approved on 21 December 2026:** train on more kinds of requests, with a new unseen test. The research and the plan are in [request-following.md](research/request-following.md).
 
 ### Long run, 21 December 2026
 

@@ -1,6 +1,6 @@
 # Why the story models fail, and what to do next
 
-Written on 22 December 2026, after the [ready-made model and copying tests](version-2.md#ready-made-models-and-copying-test-22-december-2026). Two research agents read about 30 papers, model cards and technical blogs. The project's own numbers come from the private reviews in `artifacts/storygpt-v2/`. Figures marked "judgement" are estimates, not measurements.
+Written on 22 December 2026, after the [ready-made model and copying tests](../version-2.md#ready-made-models-and-copying-test-22-december-2026). Two research agents read about 30 papers, model cards and technical blogs. The project's own numbers come from the private reviews in `artifacts/storygpt-v2/`. Figures marked "judgement" are estimates, not measurements.
 
 ## Where we are
 
@@ -61,7 +61,7 @@ The own 33M model stays as the from-scratch line. It is fine-tuned on the same n
 
 ## The plan
 
-The approved step-by-step plan is in [agent-handoff.md](agent-handoff.md):
+The approved step-by-step plan is in [agent-handoff.md](../agent-handoff.md):
 
 1. A fresh test set of 200 requests.
 2. Measure untouched Qwen3-0.6B, 1.7B, 4B and the 14B helper on it.

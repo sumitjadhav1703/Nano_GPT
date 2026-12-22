@@ -1,6 +1,6 @@
 # NanoGPT 3,000-to-4,000-step experiment
 
-This continuation experiment is complete. For current work on full stories from natural-language requests, use the [agent handoff](agent-handoff.md).
+This continuation experiment is complete. For current work on full stories from natural-language requests, use the [agent handoff](../agent-handoff.md).
 
 The 3,000-step release reduced validation loss to 1.171038 nats. A blind review still rated 11 of its 12 development continuations mostly broken. The next experiment asks whether more training time produces readable continuations that follow the opening. The demo keeps the reviewed checkpoint during the experiment.
 
@@ -64,7 +64,7 @@ For “The baker's daughter left a warm roll for the night watchman.” the rele
 
 ### Reproduction and private evidence
 
-Run the [extension runner](../notebooks/run_extension.py) on the allocated Colab T4. Set `DATA`, `BASELINE`, `EVIDENCE`, and `RUN` to separate private directories. `BASELINE` holds the verified step-3,000 pair. Only copy it to a fresh `RUN` after the freeze succeeds. Download and hash-check the committed pair and metrics after each training cap. Verify `stage-3500.json` has `accepted: true` and its `resume_sha256` matches the committed `last` before running the second segment.
+Run the [extension runner](../../notebooks/run_extension.py) on the allocated Colab T4. Set `DATA`, `BASELINE`, `EVIDENCE`, and `RUN` to separate private directories. `BASELINE` holds the verified step-3,000 pair. Only copy it to a fresh `RUN` after the freeze succeeds. Download and hash-check the committed pair and metrics after each training cap. Verify `stage-3500.json` has `accepted: true` and its `resume_sha256` matches the committed `last` before running the second segment.
 
 ```bash
 python notebooks/run_extension.py --data "$DATA" --baseline "$BASELINE" --out "$EVIDENCE" freeze

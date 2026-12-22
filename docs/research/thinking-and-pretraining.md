@@ -138,7 +138,7 @@ Log the speed, the validation loss and the load on each expert. Go on to request
 
 | Evidence | Result | Where |
 |---|---|---|
-| Untouched Qwen3, blind review of 60 tuning requests | 0.6B 0, 1.7B 8, 4B 24, 14B 37; real stories 9 of 12 | [version 2 record](version-2.md), size ladder |
+| Untouched Qwen3, blind review of 60 tuning requests | 0.6B 0, 1.7B 8, 4B 24, 14B 37; real stories 9 of 12 | [version 2 record](../version-2.md), size ladder |
 | Helper pairs from open trial 2, read by an independent agent | 31 of 100 fully true | `artifacts/storygpt-v2/open-trial-2/pairs-key.json` |
 | The helper's own yes/no checks on those pairs | Did not tell good from bad (AUC 0.52 for fit, 0.60 for logic) | the same |
 | Pairs with a set place, against without | 7 of 42 true, against 24 of 58 | the same |

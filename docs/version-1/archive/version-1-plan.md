@@ -1,8 +1,8 @@
 # Version 1 project plan
 
-> Archived on 20 December 2026. [Version 2](../version-2.md) replaced this plan. The current instructions are in the root `AGENTS.md`.
+> Archived on 20 December 2026. [Version 2](../../version-2.md) replaced this plan. The current instructions are in the root `AGENTS.md`.
 
-This is the active plan for agents in this workspace. Start with the [copy-ready agent handoff](../agent-handoff.md) and the [prompt-to-story implementation record](../prompt-to-story.md). The [project guide](../README.md) maps the workspace. Earlier plans and run notes are in `docs/archive/`.
+This is the active plan for agents in this workspace. Start with the [copy-ready agent handoff](../../agent-handoff.md) and the [prompt-to-story implementation record](../../prompt-to-story.md). The [project guide](../../README.md) maps the workspace. Earlier plans and run notes are in `docs/version-1/archive/`.
 
 ## Goal and boundaries
 
@@ -43,7 +43,7 @@ Codex loads custom project agents from `.codex/agents/` when available. The curr
 
 **Continuation evidence.** The [free Colab T4 extension](../model-improvement.md) completed 4,000 steps and reduced fresh held-out loss to 1.671128 bits per byte. In the [open-data experiment](../open-data-experiment.md), mixture pretraining stopped at 720,000 updates under the two-segment rule. The supervised adaptation of the 320,000 endpoint reached 1.170742 final held-out bits per byte and 3 of 30 readable continuations, with three severe repetitions. The sampler and matched punctuation-repair trials also missed their development gates. The demo retains the step-3,000 weights.
 
-**Active experiment.** Work is on `codex/prompt-to-story`. The duplicate scan is fixed, and the corpus, 200M-byte pretraining run, and supervised pairs are verified. The development completion review failed, with 0 of 180 outputs readable. The next experiment needs Sumit's decision. The [prompt-to-story record](../prompt-to-story.md) has the evidence and release gate.
+**Active experiment.** Work is on `codex/prompt-to-story`. The duplicate scan is fixed, and the corpus, 200M-byte pretraining run, and supervised pairs are verified. The development completion review failed, with 0 of 180 outputs readable. The next experiment needs Sumit's decision. The [prompt-to-story record](../../prompt-to-story.md) has the evidence and release gate.
 
 | Model | Parameters | Steps | Held-out bits per byte ↓ |
 |---|---:|---:|---:|

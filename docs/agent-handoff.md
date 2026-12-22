@@ -20,7 +20,7 @@ Branch `v2-story-gpt` is long-lived; PR #2 into `main` is merged, and each later
 
 Read first:
 - [version 2 record](version-2.md): "Open helper trials 2 and 3, thinking, and reading" and "Size ladder and blind review 6".
-- [Thinking and more pretraining](thinking-and-pretraining.md): the research on plans, thinking, pretraining and Mixture of Experts, with the branches and their switch rules.
+- [Thinking and more pretraining](research/thinking-and-pretraining.md): the research on plans, thinking, pretraining and Mixture of Experts, with the branches and their switch rules.
 
 ### Where things stand
 

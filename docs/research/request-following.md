@@ -1,6 +1,6 @@
 # Teaching the model to follow new requests
 
-Version 2 passed 2 of 60 development requests in its first blind review. This page records why, what the research says, and the plan that Sumit approved on 21 December 2026. The measured reviews are in [version-2.md](version-2.md).
+Version 2 passed 2 of 60 development requests in its first blind review. This page records why, what the research says, and the plan that Sumit approved on 21 December 2026. The measured reviews are in [version-2.md](../version-2.md).
 
 ## The problem
 
@@ -47,6 +47,6 @@ No source tests natural-language story requests on a model near 33M parameters. 
 | 36 to 59 | Goal met. One round of learning from its own best stories, then maybe a small DPO run |
 | Below 36 | Test with ready-made plans to separate planning from writing. Then improve the plans, or propose more layers |
 
-**Second plan, 22 December 2026.** After step 4 failed, Sumit approved two more small tests: fine-tuning ready-made SmolLM2 models, which are not trained from scratch, and teaching the 33M model to copy with invented words. Both failed their gates (1 and 3 of 60). See the [run record](version-2.md#ready-made-models-and-copying-test-22-december-2026).
+**Second plan, 22 December 2026.** After step 4 failed, Sumit approved two more small tests: fine-tuning ready-made SmolLM2 models, which are not trained from scratch, and teaching the 33M model to copy with invented words. Both failed their gates (1 and 3 of 60). See the [run record](../version-2.md#ready-made-models-and-copying-test-22-december-2026).
 
 The approval covers the private Kaggle jobs above and one fine-tune of up to 4 hours. Merging to `main`, the public demo, the 120 sealed requests, more layers and any other long run still need Sumit.

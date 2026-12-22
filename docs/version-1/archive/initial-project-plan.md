@@ -1,9 +1,9 @@
-> Archived record. The prompt below documents the original project. Use the [agent handoff](../agent-handoff.md) for a current continuation prompt.
+> Archived record. The prompt below documents the original project. Use the [agent handoff](../../agent-handoff.md) for a current continuation prompt.
 
 # TinyVerse GPT
 ## End-to-end project plan and Codex handoff
 
-**Updated implementation.** The [TinyStories experiment and GPU notebook](../README.md#original-tinystories-continuation-experiment) superseded the Shakespeare-only release path below. Tiny Shakespeare remains the lecture reference. The later experiment compared 5,000 and 50,000 stories with equal training budgets and added supervised story continuation.
+**Updated implementation.** The [TinyStories experiment and GPU notebook](../demo-guide.md#original-tinystories-continuation-experiment) superseded the Shakespeare-only release path below. Tiny Shakespeare remains the lecture reference. The later experiment compared 5,000 and 50,000 stories with equal training budgets and added supervised story continuation.
 
 **Goal.** Train a small character-level GPT from random initialization and deploy a public text-completion demo. A recruiter can type a scene opener, see the model continue it, and inspect how next-character predictions become text. The project demonstrates your understanding of the transformer and your own work on training, evaluation, reproducibility, and deployment.
 

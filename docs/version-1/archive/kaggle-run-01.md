@@ -1,4 +1,4 @@
-> Archived record from before Run 1 finished. The [recovery report](../run-01-evaluation.md) records its verified completion and downloaded files. Use the [agent handoff](../agent-handoff.md) for the current milestone.
+> Archived record from before Run 1 finished. The [recovery report](../run-01-evaluation.md) records its verified completion and downloaded files. Use the [agent handoff](../../agent-handoff.md) for the current milestone.
 
 # Kaggle run handoff
 
