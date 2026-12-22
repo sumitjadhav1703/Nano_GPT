@@ -87,10 +87,11 @@ _FORBID_SENTENCES = ['Do not use the word "{}".', "Don't use the word \"{}\".", 
 _RANGES = ["{} to {} words", "between {} and {} words", "{}-{} words"]
 
 
-def make_open_spec(rng):
-    """Seeds, a plot rule, a voice, and demands in words the app reads exactly as `constraints`."""
-    seeds = rng.sample(_SEEDS, 2)
-    spec = {"seeds": seeds, "place": rng.choice(PLACES) if rng.random() < .4 else None,
+def make_open_spec(rng, simple=False):
+    """Seeds, a plot rule, a voice, and demands in words the app reads exactly as `constraints`.
+    `simple`: one thing, no set place and no forbidden word or paragraph count, since odd mixes made untrue stories."""
+    seeds = rng.sample(_SEEDS, 1 if simple else 2)
+    spec = {"seeds": seeds, "place": None if simple else rng.choice(PLACES) if rng.random() < .4 else None,
             "twist": rng.choice(TWISTS) if rng.random() < .7 else None,
             "name": rng.choice(_NAMES) if rng.random() < .4 else None, "voice": rng.choice(VOICES)}
     low, high = (100, 200) if rng.random() < .85 else rng.choice([(80, 150), (90, 160), (100, 180), (120, 200),
@@ -106,11 +107,11 @@ def make_open_spec(rng):
             demands.append(rng.choice(EXACT_SENTENCES).format(listed, TIMES[count]))
         else:
             demands.append(rng.choice(TERM_SENTENCES).format(listed))
-    if rng.random() < .15:
+    if not simple and rng.random() < .15:
         word = rng.choice([word for word in FORBIDDABLE if word not in seeds])
         constraints["forbidden_terms"].append(word)
         demands.append(rng.choice(_FORBID_SENTENCES).format(word))
-    if rng.random() < .2:
+    if not simple and rng.random() < .2:
         constraints["paragraph_count"] = count = rng.choice((2, 3, 3, 4))
         demands.append(rng.choice(PARAGRAPH_SENTENCES).format(f"{NUMBERS[count]} paragraphs"))
     rng.shuffle(demands)
@@ -129,7 +130,7 @@ def open_prompt(spec):
     if "paragraph_count" in wanted:
         rules.append(f"- Exactly {wanted['paragraph_count']} paragraphs, with a blank line between them.")
     things = " and ".join(f'"{seed}"' for seed in spec["seeds"])
-    lines = [f"The person is {spec['voice']}.", f"Their idea uses these things: {things}."]
+    lines = [f"The person is {spec['voice']}.", f"Their idea uses {'these things' if len(spec['seeds']) > 1 else 'this thing'}: {things}."]
     if spec["place"]:
         lines.append(f"Place: {spec['place']}.")
     if spec["name"]:

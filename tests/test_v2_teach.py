@@ -190,6 +190,18 @@ class OpenTests(unittest.TestCase):
         self.assertEqual(kinds, {"word_min", "word_max", "required_terms", "exact_term_counts", "forbidden_terms",
                                  "paragraph_count"})
 
+    def test_simple_specs_have_one_thing_no_place_and_at_most_one_word_demand(self):
+        for seed in range(1000):
+            spec = make_open_spec(random.Random(seed), simple=True)
+            wanted = spec["constraints"]
+            self.assertEqual((len(spec["seeds"]), spec["place"]), (1, None))
+            self.assertEqual((wanted["forbidden_terms"], wanted.get("paragraph_count")), ([], None))
+            self.assertLessEqual(len(wanted["required_terms"]), 1)
+            read = constraints_from_request("Write a story about a kite. " + spec["demands"])
+            self.assertEqual(sorted(read["required_terms"]), wanted["required_terms"], spec["demands"])
+            self.assertIn(f'"{spec["seeds"][0]}"', open_prompt(spec))
+        self.assertEqual(make_open_spec(random.Random(5)), make_open_spec(random.Random(5), simple=False))
+
     def test_the_old_rules_are_kept_and_the_failed_kinds_are_added(self):
         self.assertLessEqual(set(RULES), set(TWISTS))
         self.assertGreaterEqual(len(TWISTS), len(RULES) + 8)

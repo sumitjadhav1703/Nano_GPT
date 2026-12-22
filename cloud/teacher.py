@@ -1,6 +1,6 @@
 """Let a stronger open model write stories and describe them. Inference only, one model per GPU or one on a TPU.
 
-job: {"seed", "read": [start, count], "write": [start, count], "open": [start, count], "install": [pip arguments], "wall-seconds",
+job: {"seed", "read": [start, count], "write": [start, count], "open": [start, count], optional "simple", "install": [pip arguments], "wall-seconds",
       "manifest_sha256", "device": "gpu" or "tpu", "workers": [{"name", "model", "revision", "options", optional "thinking"}],
       "split": bool}
 With "split" the workers share the tasks. Without it each worker gets all of them, to compare models.
@@ -66,7 +66,8 @@ for number in range(job["write"][0], sum(job["write"])):
                   "example": examples[number]})
 start, count = job.get("open", (0, 0))
 for number in range(start, start + count):
-    tasks.append({"id": f"open-{number}", "kind": "open", "spec": make_open_spec(random.Random(f"{job['seed']}:open:{number}"))})
+    tasks.append({"id": f"open-{number}", "kind": "open", "spec": make_open_spec(random.Random(f"{job['seed']}:open:{number}"),
+                                                                                 job.get("simple", False))})
 random.Random(job["seed"]).shuffle(tasks)  # a run that stops early still has both kinds
 reviewed = code / "private/reviewed.json"
 judge = [{"id": f"judge-{row['item']}", "kind": "judge", **row} for row in json.loads(reviewed.read_text())
