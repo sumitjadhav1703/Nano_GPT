@@ -1,7 +1,24 @@
 [theme]
-base = "light"
-primaryColor = "#286047"
-backgroundColor = "#fbf9f3"
-secondaryBackgroundColor = "#f0ece1"
-textColor = "#26332b"
-font = "sans serif"
+font = "sans-serif"
+headingFont = "Bricolage Grotesque:https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@800&display=swap, sans-serif"
+headingFontWeights = [800, 800, 800]
+headingFontSizes = ["3.5rem", "1.5rem", "1.25rem"]
+baseRadius = "0.75rem"
+buttonRadius = "full"
+showWidgetBorder = true
+
+[theme.light]
+primaryColor = "#1d3fbf"
+backgroundColor = "#ffffff"
+secondaryBackgroundColor = "#edf2ff"
+textColor = "#14204a"
+linkColor = "#1d3fbf"
+borderColor = "#8290bd"
+
+[theme.dark]
+primaryColor = "#9db2ff"
+backgroundColor = "#0d1430"
+secondaryBackgroundColor = "#17214a"
+textColor = "#eef2ff"
+linkColor = "#9db2ff"
+borderColor = "#6474ad"
