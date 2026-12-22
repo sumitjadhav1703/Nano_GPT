@@ -172,6 +172,27 @@ Two separate reviewers scored 77 shuffled items: 60 single attempts, 2 stories w
 - Cached generation matches full scoring within 0.00002.
 - On 40 validation stories per group, the right request lowers the TinyStories loss from 0.928 to 0.783 nats per token for plots, but only from 0.976 to 0.953 for required words.
 
+### Judge test, simple specs and Qwen3 thinking, 22 December 2026
+
+**Result: the helper cannot judge stories, and simple specs only raise true pairs to 38 of 100. The 95-of-100 gate is out of reach with this helper, so the big data job was not started.**
+
+- **Judge test** (`storygpt-v2-judge-test` v2): Qwen3-14B-AWQ with thinking and a five-point checklist judged the 200 pairs the readers had scored.
+  - It passed 175. Only 50 of those were true by the reader, so its precision is 29%, the same as the share of true pairs.
+  - Version 1 of this job carried the ladder requests by mistake, so it wrote 260 stories with thinking instead of judging. Copying a job folder must also change its `private` files.
+- **Simple specs** (`storygpt-v2-open-simple`, commit `7f0dc7e`): one thing, no set place, at most one word demand.
+  - 353 of 600 kept by code; none close to a test request.
+  - One reader found 38 of 100 kept pairs fully true. The main faults: events with no cause, demands ignored or reversed (trouble grows twice, not three times), and contradictions.
+- **Qwen3 thinking, code checks on first tries:**
+
+  | Model | Tuning, thinking off | Tuning, thinking on | Dev, thinking off | Dev, thinking on |
+  |---|---:|---:|---:|---:|
+  | 1.7B | 46 of 60 | 42 | 151 of 200 | 137 |
+  | 4B | 46 of 60 | 50 | 162 of 200 | 161 |
+  | 14B | 49 of 60 | 49 | 149 of 200 | 153 |
+
+  - Thinking was short, a median of about 210 to 260 words, and gave no clear gain on the code checks, so no blind review was run.
+  - Job `storygpt-v2-ladder-think` carried all 260 requests, not only the 60 tuning ones.
+
 ### Open helper trials 2 and 3, thinking, and reading, 22 December 2026
 
 **Result: the helper's pairs are not true enough to train on. Thinking did not fix them, and the big data job was not started.**
