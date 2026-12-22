@@ -147,7 +147,7 @@ STORY: a story for young children in simple words, written well whatever the per
 - Everything must make sense. Characters keep their names, roles and things. Every event has a cause.
 - Use full, natural sentences that are joined well, not a list of short facts. Some dialogue is good.
 - No title, no comment and no list. Do not explain a lesson at the end.
-- Length: {low} to {high} words.
+- Length: {low} to {high} words: write {-(-wanted['word_min'] * 6 // 50)} to {wanted['word_max'] * 9 // 100} sentences. A story shorter than {spec['constraints']['word_min']} words is thrown away.
 {chr(10).join(rules)}
 
 After the request the person adds these demands, so the story must also obey them exactly:
@@ -304,7 +304,7 @@ It is for young children, so talking animals and magic are fine. Look for mistak
 def _events(block):
     events = [" ".join(line.lstrip("-•0123456789.) ").split()).rstrip(".") for line in plain_text(block).split("\n")]
     events = [event for event in events if event]
-    good = 3 <= len(events) <= 7 and all(2 <= len(WORD.findall(event)) <= 14 and event.isascii() for event in events)
+    good = 3 <= len(events) <= 7 and all(2 <= len(WORD.findall(event)) <= 18 and event.isascii() for event in events)
     return events if good else None
 
 

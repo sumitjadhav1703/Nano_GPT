@@ -201,6 +201,9 @@ class OpenTests(unittest.TestCase):
             low, high = spec["constraints"]["word_min"], spec["constraints"]["word_max"]
             target = re.search(r"Length: (\d+) to (\d+) words", prompt)  # the helper wrote far too short without it
             self.assertTrue(target and low < int(target[1]) < int(target[2]) < high, prompt)
+            sentences = re.search(r"write (\d+) to (\d+) sentences", prompt)  # sentences are easier to count than words
+            self.assertTrue(sentences and int(sentences[1]) * 10 >= low and int(sentences[2]) * 10 <= high, prompt)
+            self.assertIn(f"shorter than {low} words is thrown away", prompt)
             self.assertIn("full, natural sentences", prompt)
             wanted = spec["constraints"]
             for word, count in wanted["exact_term_counts"].items():

@@ -110,6 +110,11 @@ class GoodAnswersAreKept(unittest.TestCase):
         self.assertIsNotNone(parse_open(open_answer(premise="mia loses her kite on a windy day and a bird helps her"),
                                         open_spec()))
 
+    def test_a_plan_with_a_long_who_is_who_line(self):
+        plan = ("PLAN:\n- Mia is a girl who flies a red kite on the hill behind her house with a bird\n"
+                "- The wind takes the kite away\n- A bird finds it in a tree\n- Mia thanks the bird\n")
+        self.assertIsNotNone(parse_open(f"REQUEST: {PREMISE}\n{plan}STORY:\n{STORY}", open_spec()))
+
     def test_story_over_200_words_in_a_150_to_250_request(self):
         extra = (" Mia and her dad sat in the yard. They ate apples and watched the clouds go by. The bird came back the"
                  " next day, and the next, and the day after that. It sat on the kite string and sang. Dad said the bird"
