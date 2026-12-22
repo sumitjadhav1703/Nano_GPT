@@ -1,6 +1,6 @@
 # NanoGPT
 
-NanoGPT is a small GPT that learns to write children's stories. [Version 2](version-2.md) is in progress: a new 33M-parameter model, trained from scratch, that turns an English request into a complete 100–200 word story. [Version 1](version-1.md) is finished. It records what was built, what failed and the lessons. The [story quality research](story-quality-research.md) connects the two. [Why the story models fail](improvement-research.md) explains the results so far and the plan to improve them.
+NanoGPT is a small GPT that learns to write children's stories. [Version 2](version-2.md) is in progress: a new 33M-parameter model, trained from scratch, that turns an English request into a complete 100–200 word story. [Version 1](version-1.md) is finished. It records what was built, what failed and the lessons. The [story quality research](story-quality-research.md) connects the two. [Why the story models fail](improvement-research.md) explains the results so far and the plan to improve them. [Thinking and more pretraining](thinking-and-pretraining.md) answers whether the model can plan or think before it writes, and whether more pretraining would help.
 
 Version 2 code was merged into `main` on 22 December 2026 without changing any demo file. The public demo still runs version 1, a small byte-level model that continues a story opening. The rest of this page describes version 1. The five original Karpathy lecture files remain at the root because version 1 depends on their paths and hashes.
 
