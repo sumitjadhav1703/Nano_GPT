@@ -3,6 +3,7 @@
 Sumit asked on 22 December 2026:
 - Can our model "think" before it writes, as large models do?
 - Would more pretraining on internet text help?
+- Would a Mixture of Experts (MoE) trained from scratch help?
 - Could distillation pass a big model's thinking to ours?
 
 This document collects what the research says, what we measured, and the branches to try, with a rule for when to switch between them. It is a reference for future steps. Starting any long run still needs Sumit's approval.
@@ -12,7 +13,8 @@ This document collects what the research says, what we measured, and the branche
 1. **Yes, a small model can learn a short kind of thinking: a plan before the story.** Long hidden reasoning, as in Qwen3's thinking mode, does not help models below about 7B. It also costs minutes per story on a free CPU. A plan of 4 to 6 short lines does help small models and costs seconds. Our helper data already includes such a plan.
 2. **More pretraining of the same 33M model is the weakest option.** It is limited by its size, not by how much it has read. A deeper own model (about 90 to 125M) trained on a TPU is possible for free, but it would still be far weaker than a Qwen3 model that is already trained.
 3. **Distillation works best when the teacher and student share a tokenizer.** That is true for Qwen3-14B and the Qwen3 students. For our own model, only the teacher's text can be passed on, not its token probabilities.
-4. **The data is the real bottleneck.** A reader found only 31 of 100 helper pairs fully true. Thinking, more pretraining and distillation all need true data first.
+4. **A Mixture of Experts would not fix our failures.** It stores more facts for the same compute, but our stories fail on logic, roles and endings, which follow the active size and depth, not the number of experts.
+5. **The data is the real bottleneck.** A reader found only 31 of 100 helper pairs fully true. Thinking, more pretraining and distillation all need true data first.
 
 ## What thinking means for a story model
 
@@ -84,6 +86,54 @@ No study has tested plan-then-story against story-only below 100M parameters, so
   - FineWeb-Edu: ODC-By. Cosmopedia: Apache-2.0. TinyStories: CDLA-Sharing-1.0. SimpleStories: MIT. Wikipedia: CC BY-SA 4.0.
   - TinyStories and SimpleStories were written by OpenAI models, so OpenAI's terms may also apply. Not checked by a lawyer.
 
+## What the research says about a Mixture of Experts
+
+In a Mixture of Experts, each layer's feed-forward block is split into several "experts", and a small router sends each token to one or two of them. The model holds more parameters, but each token uses only a few.
+
+- **The gain comes from holding more parameters, not from routing.**
+  - Against a dense model that uses the same compute per token, an MoE wins at every size tested, our size included.
+  - Against a dense model with the same total parameters, dense ties or wins.
+  - The closest study to ours trained on TinyStories (one author, not peer reviewed, [2605.13769](https://arxiv.org/abs/2605.13769)), with three seeds each:
+    - dense model with equal compute: validation loss 1.6545;
+    - MoE with 4 experts, 2 used per token (21.1M total, 14.8M active): 1.5788;
+    - dense model with equal total size (21.1M): 1.5608.
+- **Expected size of the gain at 33M.**
+  - [Clark et al. 2022](https://arxiv.org/abs/2202.01169) tested dense bases of 15M and 25M with width 512, almost our shape. They recommend routing for any model up to 1.3B.
+  - From their fitted law, 8 experts at 33M equal a dense model about 2.2 times larger, and 64 experts about 5.5 times. This is our calculation, and their losses were on web text.
+- **An MoE helps memory, not reasoning.** This decides it for us.
+  - In [Mixture of Parrots](https://arxiv.org/abs/2410.19034), more experts kept improving memorization, but reasoning stopped improving. Common-sense and math scores followed the active parameters.
+  - [Nakamura et al.](https://arxiv.org/abs/2508.18672) found that at equal loss, more active compute gives better reasoning.
+  - TinyStories found that instruction following depends on depth and plot coherence on width. An MoE adds neither.
+  - Our failures are plot logic, roles, endings and plot rules: reasoning and consistency, not missing facts.
+- **An MoE fine-tunes worse on small sets.**
+  - After fine-tuning on StoryCloze, a dense 125M model scored 87.8 and a 15B MoE 80.3 ([Artetxe et al. 2021](https://arxiv.org/abs/2112.10684)).
+  - In [ST-MoE](https://arxiv.org/abs/2202.08906), the sparse model lost to dense with 250 examples and won with 138,000.
+  - Our request-following data will be a few thousand pairs.
+- **Costs on a T4.**
+  - PyTorch's fast grouped matrix multiply needs a newer GPU (SM 80 or later; the T4 is SM 75). A plain loop over experts is estimated at 1.3 to 2 times slower per token. Even OLMoE, with tuned kernels on H100s, lost 37% of its speed.
+  - The T4 trains in fp16, whose range is narrower than bf16's, and Switch Transformer's bf16 run diverged without a float32 router. So it needs:
+    - a float32 router;
+    - a router z-loss of 0.001;
+    - a load-balancing loss of 0.01;
+    - starting weights scaled down 10 times.
+  - Without balancing, routing at tiny scale collapses within about 100 steps.
+  - Memory is not a problem: about 95M total parameters fits the T4 and the demo's 2.7 GB.
+- **Turning our finished model into an MoE would not help much.** OLMoE found that an MoE trained from scratch caught up with one converted from an over-trained dense model after only 25% extra compute. Ours is over-trained too, at about 85 tokens per parameter.
+- **Better uses of the same hours.**
+  - Distillation: in [Gemma 2](https://arxiv.org/abs/2408.00118), a 2B model scored 60.3 trained alone and 67.7 distilled from a 7B teacher.
+  - Deeper, thinner dense models: in [MobileLLM](https://arxiv.org/abs/2402.14905), 30 to 42 layers clearly beat 12 at 125M.
+  - More unique data instead of five passes over the same data.
+  - Qwen3 itself keeps every model up to 32B dense and trains the small ones by distillation.
+
+**Verdict: do not train an MoE from scratch now.** It would take about 16 to 30 GPU hours, most or all of a week. The likely gain is about 0.05 to 0.08 in loss, and it lands on memorization rather than on the logic we need.
+
+**If Sumit wants evidence anyway**, the smallest fair test is a pilot like the earlier learning-rate pilot. Each arm runs 2,000 steps on 120M tokens, on one T4, for about 0.3 to 0.5 GPU hours:
+- A: the current dense model.
+- B: an MoE with 8 experts of SwiGLU width 672, 2 used per token. It matches A's compute per token, has about 95M total parameters, and needs the four fixes above plus gradient clipping at 1.0.
+- C: a deeper, thinner dense model of about 33M, such as 16 layers of width 416.
+
+Log the speed, the validation loss and the load on each expert. Go on to request-following tests only if B beats both A and C by at least 0.03 in loss and loses no more than 30% of the speed.
+
 ## What we measured
 
 | Evidence | Result | Where |
@@ -106,6 +156,7 @@ No study has tested plan-then-story against story-only below 100M parameters, so
 | More pretraining of the same 33M model | **No** | Limited by size; repeated data gives little |
 | Raw web text for the 33M model | **No** | Dilutes a tiny model |
 | A deeper own model, about 90 to 125M, 24 to 30 layers of 512, 1,024 context, pretrained on a TPU with stories, world-knowledge stories and 25% instruction data | **Possible branch; ask Sumit first** | The only free route to a bigger own model. It needs a JAX port and a TPU speed test first |
+| Mixture of Experts, trained from scratch | **No, for now** | More stored facts for the same compute, but not better reasoning. It fine-tunes worse on small sets, runs slower on a T4 and is fragile in fp16. A 1.5-GPU-hour pilot against a deeper dense model can settle it if wanted |
 | Pause tokens, Coconut, recurrent depth | **No** | No gain at our size without huge pretraining |
 | Self-refine or self-checking | **No** | Fails below about 13B. Use code checks and best-of-n instead |
 
@@ -163,4 +214,4 @@ Each branch can move on its own. When one is stuck, the switch rule says where t
 - Whether Kaggle counts a two-T4 session as one quota hour. Our quota records suggest it does.
 - Every reviewer so far is an AI agent. Sumit should read about 40 stories himself before the final test.
 
-The full research notes, with every figure and link: [thinking in small models](notes/thinking-in-small-models.md) and [pretraining on free hardware](notes/pretraining-on-free-hardware.md).
+The full research notes, with every figure and link: [thinking in small models](notes/thinking-in-small-models.md) [pretraining on free hardware](notes/pretraining-on-free-hardware.md) and [Mixture of Experts](notes/mixture-of-experts.md).
