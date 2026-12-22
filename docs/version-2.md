@@ -15,7 +15,7 @@ Version 2 takes an English request and writes a complete 100–200 word story. I
 | 7. One 8.5-hour training run | Done in 7.95 hours |
 | 8. Blind review on the 60 development requests | Done: 2 of 60 passed, below the milestone of 30 |
 | 9. Request-following fine-tunes, copying test, ready-made SmolLM2 | Done: at most 3 of 60 passed |
-| 10. [Research and new plan](improvement-research.md): fresh test set, size ladder, varied data, LoRA, DPO | In progress |
+| 10. [Research and new plan](improvement-research.md): fresh test set, size ladder, varied data, LoRA, DPO | Fresh test set and size ladder done; helper data in progress |
 
 The long run starts only after steps 3 to 6 pass. Merging to `main`, changing the public demo, opening the 120 sealed requests and starting a second long run each need Sumit's approval.
 
@@ -171,6 +171,48 @@ Two separate reviewers scored 77 shuffled items: 60 single attempts, 2 stories w
 - In 1,500 sampled rows per pass, about 2,600 requests each, requests share 46% of their content words with their own story and 7% with another story, in all five passes.
 - Cached generation matches full scoring within 0.00002.
 - On 40 validation stories per group, the right request lowers the TinyStories loss from 0.928 to 0.783 nats per token for plots, but only from 0.976 to 0.953 for required words.
+
+### Size ladder and blind review 6, 22 December 2026
+
+**Result: quality rises steeply with size, and no Qwen3 small enough for the free demo passes many requests untouched.** None of these models was trained by us. They are untouched Qwen3 models (Apache 2.0, thinking off), so **they are not trained from scratch**.
+
+Job `storygpt-v2-ladder` wrote 4 stories for each of the 60 tuning and 200 dev requests on two T4s in 1,177 s. All 4 models exited with code 0, and every file matches the receipt. The pinned revisions are in `artifacts/storygpt-v2/ladder-1/job.json`.
+
+Code checks for word count, required words, exact counts and paragraphs:
+
+| Model | Tuning, first try | Tuning, best of 4 | Dev, first try | Dev, best of 4 |
+|---|---:|---:|---:|---:|
+| Qwen3-0.6B | 17 of 60 | 31 | 15 of 200 | 40 |
+| Qwen3-1.7B | 46 of 60 | 53 | 151 of 200 | 172 |
+| Qwen3-4B | 46 of 60 | 52 | 162 of 200 | 175 |
+| Qwen3-14B-AWQ (the helper) | 49 of 60 | 55 | 149 of 200 | 175 |
+
+Blind review 6 (`artifacts/storygpt-v2/review6.py`) mixed each model's first story for the 60 tuning requests with 12 real stories. Two new reviewers, K and L, scored all 252 items. Their scores were frozen before the key was opened:
+
+| File | SHA-256 |
+|---|---|
+| `blind.csv` | `03c7b3d471ebe0b3e0328c4b9cd7a2e2e6fef8aa245887a5056d32b0fcb7ce96` |
+| `scores-k.csv` | `902b33925345b967ecb4e9d5d5e8d738a3b16766739da6a0c963b97cad830b33` |
+| `scores-l.csv` | `2bd30b6ec784d5d69bec3964feeb3da4792f23bbadf6800c58ce1d1dbd58bbed` |
+
+A strict pass needs both reviewers and the code checks.
+
+| Model | Strict pass | 95% range | Both reviewers | Adherence 2 (K, L) | Resolution 2 (K, L) |
+|---|---:|---|---:|---|---|
+| Qwen3-0.6B | 0 of 60 | 0–6% | 0 | 15, 14 | 0, 0 |
+| Qwen3-1.7B | 8 of 60 | 7–24% | 11 | 32, 32 | 14, 16 |
+| Qwen3-4B | 24 of 60 | 29–53% | 29 | 45, 46 | 37, 43 |
+| Qwen3-14B-AWQ | 37 of 60 | 49–73% | 41 | 50, 50 | 47, 50 |
+| Real stories | 9 of 12 | 47–91% | 9 | 11, 11 | 10, 9 |
+
+- The reviewers agreed on pass or fail for 234 of 252 items. Paired tests: 1.7B beats 0.6B (8 gained, 0 lost), 4B beats 1.7B (18 to 2), 14B beats 4B (16 to 3).
+- These reviewers were stricter than earlier ones: titles, preambles and notes after the story cap resolution at 1, and they counted word forms ("snapped" for "snap"). Real stories passed 9 of 12, against 11 of 12 in review 5.
+- **Choosing the student.** The rule was the smallest Qwen3 within 5 passes of the next size up, and no size meets it. The 4B is the best size that can be fine-tuned on a T4; the 1.7B is the largest that fits the free demo's 2.7 GB of memory once quantized. Both get the same LoRA fine-tune after 26 December, and the dev results decide.
+- **The helper passed 37 of 60 (62%), under the 70% gate.** So its prompt was fixed before generating data. Its faults were wrong word or paragraph counts (7), texts that were not stories or ended on a moral (6), copying the request, a preamble or an emoji (4), and plot rules only half followed (4). The data job's checks refuse most of these, and the open-task prompt now repeats every demand as a rule.
+
+### Open helper trial 1, 22 December 2026
+
+Job `storygpt-v2-open-trial` (version 1) ran 600 open tasks on two T4s in 750 s. **Only 27 of 600 answers were kept.** 488 of the refused stories were shorter than the asked length, and 56 missed a word count or a paragraph count. The prompt now asks for a length inside the range, repeats each demand as its own rule, and adds the style rules of the earlier helper prompt (commit `df57fc7`). None of the 27 requests comes close to a test request (`request_leaks.py`, which now also checks the fresh dev suite).
 
 ### Ready-made models and copying test, 22 December 2026
 
