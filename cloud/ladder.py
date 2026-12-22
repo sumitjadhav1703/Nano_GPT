@@ -1,6 +1,6 @@
 """Untouched ready-made models of several sizes write stories for private requests. Inference only.
 
-job: {"install": [pip arguments], "wall-seconds", "gpus": [[{"name", "model", "revision", "options"}, ...], ...]}
+job: {"install": [pip arguments], "wall-seconds", "gpus": [[{"name", "model", "revision", "options", optional "devices"}, ...], ...]}
 Each list in "gpus" runs on one GPU, its models one after another. The requests are the job's private requests.json.
 """
 import json
@@ -25,9 +25,11 @@ exits = {}
 
 
 def run(gpu, workers):
-    environment = os.environ | {"CUDA_VISIBLE_DEVICES": str(gpu), "PYTHONPATH": str(code), "PYTHONUNBUFFERED": "1",
-                                "VLLM_LOGGING_LEVEL": "WARNING", "TOKENIZERS_PARALLELISM": "false"}
+    base = os.environ | {"PYTHONPATH": str(code), "PYTHONUNBUFFERED": "1",
+                         "VLLM_LOGGING_LEVEL": "WARNING", "TOKENIZERS_PARALLELISM": "false"}
     for worker in workers:
+        # "devices" lets one model span both GPUs with tensor parallelism.
+        environment = base | {"CUDA_VISIBLE_DEVICES": worker.get("devices", str(gpu))}
         left = deadline - time.monotonic()
         if left < 60:
             exits[worker["name"]] = "no time"

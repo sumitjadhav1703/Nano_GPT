@@ -1,7 +1,7 @@
 """Let a stronger open model write stories and describe them. Inference only, one model per GPU or one on a TPU.
 
 job: {"seed", "read": [start, count], "write": [start, count], "open": [start, count], optional "simple", "install": [pip arguments], "wall-seconds",
-      "manifest_sha256", "device": "gpu" or "tpu", "workers": [{"name", "model", "revision", "options", optional "thinking"}],
+      "manifest_sha256", "device": "gpu" or "tpu", "workers": [{"name", "model", "revision", "options", optional "thinking" and "devices"}],
       "split": bool}
 With "split" the workers share the tasks. Without it each worker gets all of them, to compare models.
 """
@@ -90,7 +90,7 @@ with nullcontext() if tpu else GpuMonitor(OUTPUT / "gpu.csv"):
         path = f"/tmp/tasks-{gpu}.jsonl"
         with open(path, "w") as stream:
             stream.writelines(json.dumps(task) + "\n" for task in [*judge, *share])
-        device = job.get("environment", {}) | {"HF_HOME": roomiest + "/hf"} if tpu else {"CUDA_VISIBLE_DEVICES": str(gpu)}
+        device = job.get("environment", {}) | {"HF_HOME": roomiest + "/hf"} if tpu else {"CUDA_VISIBLE_DEVICES": worker.get("devices", str(gpu))}
         environment = os.environ | device | {"PYTHONPATH": str(code), "PYTHONUNBUFFERED": "1",
                                     "VLLM_LOGGING_LEVEL": "WARNING", "TOKENIZERS_PARALLELISM": "false"}
         runs[worker["name"]] = subprocess.Popen(
