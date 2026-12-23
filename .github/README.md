@@ -58,6 +58,7 @@ That was Martha's ball. The model writes smoothly and then loses track of who ow
 | Start from a small ready-made model (SmolLM2) | 1 of 60 |
 | Have a bigger model write stories for open requests | At best 38 of 100 were fully correct, too few to learn from |
 | Have a bigger model grade the stories | It passed most stories, good or bad |
+| Fine-tune it on 9,075 far more varied requests, each with a plan | 2 of 60, against 4 for the earlier fine-tune in the same review. At this size, more variety did not help |
 
 ## What we studied and left out
 

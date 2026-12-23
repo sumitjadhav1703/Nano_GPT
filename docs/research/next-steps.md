@@ -94,6 +94,7 @@ Sumit made the goal clear on 22 December: the project is the model built from sc
 - The TinyStories authors trained their instruction models on requests for every story in the corpus, not on a small set at the end. Our model saw requests only in a short fine-tune.
 - Test now: two data jobs (`storygpt-v2-open-big-1` and `-2`) write about 5,000 to 6,000 new pairs with this week's last GPU hours. Then the 33M model is fine-tuned on them in two arms, story only and plan then story, and measured on the dev requests and a blind review.
 - Expected gain (an estimate): small. On the request style it was trained on, the 33M model passed only 7 of 40 while its helper passed 36 of 40. So data alone does not close the gap.
+- **Result, 23 December (review 8):** no gain. Fine-tuned on 9,075 varied pairs, the 33M model passed 2 of 60 in both arms, against 4 of 60 for the old fine-tune. Varied data does not help at this size.
 
 **2. A bigger model of our own, trained from scratch, with requests from the start.**
 - The same code (`storygpt/model.py`) scales by changing `Config`.

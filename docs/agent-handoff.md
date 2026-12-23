@@ -14,7 +14,7 @@ Keep the sealed requests closed. Ask Sumit before merging to main, changing the
 public demo, opening the sealed requests or starting a second long run.
 ```
 
-## Resume point, 23 December 2026
+## Resume point, 23 December 2026, morning
 
 Branch `v2-story-gpt` is long-lived. `main` was at `ba1b3f5` and holds work from another session: a new demo front end, a public README, `LICENSE`, `assets/` and a cleanup. **Merge `main` into `v2-story-gpt` first**; a test merge showed no conflicts. Merges into `main` need Sumit's approval each time.
 
@@ -22,37 +22,20 @@ Read first: "Making our own model better" in [Can the project still succeed?](re
 
 ### Where things stand
 
-- The untouched Qwen3-14B passes 38 of 60. Our 33M model passes 1 to 3. The 2507 and 32B models did not help.
-- Two levers remain for our own model:
-  1. Many more varied requests: running now.
-  2. A model of about 90M trained from scratch: waiting for Sumit's yes.
-- `storygpt/finetune.py` now reads open answers (request, plan, story). Tests are in `tests/test_v2_finetune.py`.
-- `cloud/common.py` `install_engine` retries a stalled vLLM install: three tries, 900 s each.
-
-### Jobs on Kaggle when this was written
-
-Do not start these again unless they failed, and do not cancel a queued job.
-
-| Job | Folder | State | What it does |
-|---|---|---|---|
-| `storygpt-v2-open-big-1` v2 | `open-big-1` | Pushed 23 Dec | 14B helper writes open tasks `open-3000` onwards, full specs, 2.5 h. v1 failed at the install; its log is in `output-v1-failed` |
-| `storygpt-v2-open-big-2` v1 | `open-big-2` | Running | The same with simple specs, `open-10000` onwards |
+- **Lever 1, varied data, is done and failed.** In review 8 the 33M model fine-tuned on 9,075 varied open pairs passed 2 of 60 in both arms, against 4 for the old fine-tune. See "Varied open data and blind review 8" in the [version 2 record](version-2.md).
+- **Lever 2, a model of about 90M trained from scratch, is the last idea inside our own model.** It needs Sumit's yes. It would use about 13 GPU hours after the quota resets on 26 December.
+- `main` was merged into `v2-story-gpt` on 23 December. No Kaggle job is running.
 
 ### What to do next
 
-1. **Fetch and check** both jobs: `artifacts/storygpt-v2/fetch.sh SLUG FOLDER`. Count the kept pairs. Update `ledger.json`.
-2. **Leak check:** `python artifacts/storygpt-v2/request_leaks.py OUT.json FILES...` over every open file. Merge the ids into a new drop list with `teacher-5/drop.json`.
-3. **Fine-tune data** (Kaggle CPU, no GPU hours). Make `finetune-data-4` like `finetune-data-2`:
-   - Kernel sources: `storygpt-v2-data`, `storygpt-v2-teacher`, `storygpt-v2-open-trial` (its latest version is trial 3), `-open-think`, `-open-simple`, `-open-32b`, `-open-big-1` and `-open-big-2`.
-   - `helper`: every jsonl with its sha256. `options`: `fit .98`, `passes 8`, `demands 7000`.
-   - `sets`: `open-story` (`form story`) and `open-plan` (`form plan`). The private drop list is the new one.
-4. **Fine-tune** on two T4s, one arm each, like `small-test-1`:
-   - `init_sha256 aa1cb8ba…`, peak rate 2e-4, kernel sources `finetune-data-4` and `storygpt-v2-long`.
-   - Scale `total-steps` to the new manifest's rows.
-   - About 1 GPU hour. About 1.5 GPU hours should be left until the reset on 26 December.
-5. **Measure.** Run the code checks on the 200 dev and 60 tuning requests (`fresh-2/dev.json`, `fresh-1/tuning.json`). Then run blind review 8 like `review7.py`: two new reviewers, 12 real stories and the small-test story arm as baseline. Use `model-last.pt`.
-6. **Record** the result in `docs/version-2.md`, the decision page, `.github/README.md` and `assets/results.svg`.
-7. **Ask Sumit** about the about-90M from-scratch run (about 13 GPU hours after 26 December). Also ask before a merge to `main`, any demo change, the 120 sealed requests, publishing a model, the TPU branch or an MoE pilot.
+1. If Sumit approves the 90M run:
+   - Add a `Config` of width 768 and 12 layers. Write the tests first.
+   - Mix the open request pairs into the pretraining rows at a few percent.
+   - Rehearse on Kaggle: cloud tests, speed and a kill-and-resume drill.
+   - Then train about 1.8B tokens across two sessions.
+   - Review with `review8.py`-style scripts against the 33M.
+2. If he does not, write up the study and stop.
+3. Ask Sumit before a merge to `main`, any demo change, the 120 sealed requests, publishing a model, the TPU branch or an MoE pilot.
 
 ### Rules that are easy to miss
 

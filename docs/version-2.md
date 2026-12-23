@@ -172,6 +172,48 @@ Two separate reviewers scored 77 shuffled items: 60 single attempts, 2 stories w
 - Cached generation matches full scoring within 0.00002.
 - On 40 validation stories per group, the right request lowers the TinyStories loss from 0.928 to 0.783 nats per token for plots, but only from 0.976 to 0.953 for required words.
 
+### Varied open data and blind review 8, 23 December 2026
+
+**Result: no gain.** Training the 33M model on 9,075 varied request, plan and story pairs did not make it follow open requests better.
+
+**Data.**
+- Two helper jobs, `storygpt-v2-open-big-1` (full specs) and `-open-big-2` (simple specs), ran Qwen3-14B-AWQ for 2.5 hours each.
+  - They kept 3,925 of 6,956 and 4,164 of 7,000 tasks.
+  - Version 1 of open-big-1 failed at the vLLM install, which passed 2,400 s. `install_engine` in `cloud/common.py` now retries three times, 900 s each. Version 2 installed in 76 s.
+- With the earlier open trials, the job had 9,083 kept pairs. The leak check dropped 8: 7 close to a fresh dev request and 1 to the old development set. None was close to the 120 sealed requests.
+- `storygpt/finetune.py` now accepts open answers.
+- `storygpt-v2-finetune-data-4` built two sets on Kaggle CPU in 669 s: `open-story` (179,796 rows) and `open-plan` (227,048 rows). It kept the old helper data, so each pass holds about 16,000 helper stories against 6,974 before.
+
+**Training.**
+- `storygpt-v2-open-tune` started from the finished long-run model, as `small-test-1` did, with peak rate 2e-4 and one T4 for each arm.
+  - open-story: 2,809 steps in 1,489 s. open-plan: 3,547 steps in 2,148 s.
+- Both completed, and the receipt matched.
+- `model-last.pt` sha256: open-story `1b5667f5…`, open-plan `7a502f3a…`.
+
+**Review 8.**
+- Guidance was chosen by the code checks on the tuning requests' own seeds: 1.0 for open-story and 1.25 for open-plan. The baseline is the small-test story arm at 1.25, trained on the old helper data only.
+- Two new reviewers scored 192 shuffled items, the review 3 rubric, and agreed on 191.
+- `blind.csv` `e61b9b0b…`; scores-o `378a66b5…`; scores-p `0934792c…`. The hashes were frozen before the key was opened.
+
+| Model | Code checks, 60 tuning | Strict pass | 95% range |
+|---|---:|---:|---|
+| Small-test story arm, old data | 39 | 4 of 60 | 3–16% |
+| Open data, story only | 39 | 2 of 60 | 1–11% |
+| Open data, plan then story | 43 | 2 of 60 | 1–11% |
+| Real stories | | 11 of 12 | 65–99% |
+
+Paired tests: old against open-story, 2 gained and 4 lost (p = 0.69). Old against open-plan, 1 gained and 3 lost (p = 0.63).
+
+**What the reviewers saw:**
+- Required objects swapped: a tambourine became a camera, a skunk a snail, a moose a machine.
+- Plot rules dropped.
+- Names that drift or are shared by two characters, and roles that swap.
+- A few stories that fall into gibberish.
+
+These are the same faults as in reviews 3 and 5.
+
+**Decision.** More varied requests do not help at 33M parameters. The model has learned the style but cannot hold a premise, keep names straight or copy a rare word. This agrees with the small test, where it passed 7 of 40 on requests of its trained kind while its helper passed 36 of 40. The remaining lever for our own model is size, a model of about 90M trained from scratch, which needs Sumit's approval.
+
 ### 2507 models and blind review 7, 22 December 2026
 
 `storygpt-v2-ladder-2507` ran Qwen3-4B-Instruct-2507 (revision `cdbee75f`) on one T4 and Qwen3-30B-A3B-Instruct-2507-AWQ (`ELVISIO`, revision `9f41ff70`) across both, untouched, four tries each on the 60 tuning and 200 dev requests.
