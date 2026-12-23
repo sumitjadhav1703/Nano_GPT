@@ -204,6 +204,8 @@ Two separate reviewers scored 77 shuffled items: 60 single attempts, 2 stories w
 
 Paired tests: old against open-story, 2 gained and 4 lost (p = 0.69). Old against open-plan, 1 gained and 3 lost (p = 0.63).
 
+**Code checks on the 200 fresh dev requests**, one story each with the same guidance: old story arm 152, open-story 155 and open-plan 154 passed. Paired: open-story gained 10 and lost 7 (p = 0.63); open-plan gained 10 and lost 8 (p = 0.81). There is no difference on the checkable demands either.
+
 **What the reviewers saw:**
 - Required objects swapped: a tambourine became a camera, a skunk a snail, a moose a machine.
 - Plot rules dropped.
