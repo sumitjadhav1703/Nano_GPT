@@ -4,7 +4,7 @@ The public demo still runs version 1: a byte-level GPT built from Andrej Karpath
 
 [Open the public NanoGPT demo](https://nano-gpt-sumitjadhav.streamlit.app/) to generate a continuation and inspect the model's next-byte probabilities.
 
-Pick an example opening or write your own. The editor reports the UTF-8 byte count. The continuation panel keeps the last submitted opening, result, and probabilities together while you edit. Deploy frontend updates by pushing the reviewed change to `main` in the [private Nano_GPT repository](https://github.com/sumitjadhav1703/Nano_GPT). Streamlit Community Cloud pulls from that branch.
+Pick an example opening or write your own. The editor reports the UTF-8 byte count. The continuation panel keeps the last submitted opening, result, and probabilities together while you edit. It marks the characters the model was unsure of, and the bars below show its five most likely next bytes. The page has light and dark themes and follows the visitor's system setting. [DESIGN.md](../../DESIGN.md) records the visual rules. Deploy frontend updates by pushing the reviewed change to `main` in the [Nano_GPT repository](https://github.com/sumitjadhav1703/Nano_GPT). Streamlit Community Cloud pulls from that branch.
 
 The [3,000-to-4,000-step experiment](model-improvement.md) records the Colab extension and its release decision. The [open-data experiment](open-data-experiment.md) records the matched data pilots, answer-only trials, and the decision to keep the step-3,000 release. Its sampler and punctuation results are benchmarks for the earlier continuation task.
 
@@ -12,7 +12,7 @@ The [3,000-to-4,000-step experiment](model-improvement.md) records the Colab ext
 |---|---|
 | `nanogpt/` | Model adapter, data preparation, training, comparison, and Streamlit demo |
 | `notebooks/` | Self-contained cloud runner, [NanoGPT-Kaggle.ipynb](../../notebooks/NanoGPT-Kaggle.ipynb) |
-| `docs/version-1/archive/` | Original plan and the first Kaggle run record |
+| `docs/version-1/archive/` | Original project plan and the last version 1 plan |
 | `tooling/codex/` | Project-scoped Codex configuration templates |
 | `data/`, `runs/`, `artifacts/` | Generated files created only when needed |
 | `weights/best.pt` | Intended public inference checkpoint after review |

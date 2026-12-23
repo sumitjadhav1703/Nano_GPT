@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 400" role="img" aria-labelledby="t d" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+<title id="t">Story requests passed, out of 60</title>
+<desc id="d">NanoGPT version 2 passed 3, Qwen3-0.6B 0, Qwen3-1.7B 8, Qwen3-4B 24 and Qwen3-14B 37. The first milestone is 30.</desc>
+<rect width="880" height="400" rx="16" fill="#edf2ff"/>
+<text x="32" y="44" font-size="22" font-weight="700" fill="#14204a">Story requests passed, out of 60</text>
+<text x="32" y="70" font-size="15" fill="#4a5680">Among the Qwen3 models, bigger ones did better. Ours is over 400 times smaller than the 14B.</text>
+<line x1="540.0" x2="540.0" y1="112" y2="356" stroke="#8a5a00" stroke-width="2" stroke-dasharray="5 5"/>
+<text x="540.0" y="103" font-size="14" text-anchor="middle" fill="#6b4600">first milestone: 30</text>
+<text x="32" y="142" font-size="16" font-weight="700" fill="#14204a">NanoGPT v2, trained by us</text>
+<rect x="270" y="120" width="27" height="32" rx="4" fill="#ffc233"/>
+<text x="307" y="142" font-size="17" font-weight="700" fill="#14204a">3</text>
+<text x="32" y="189" font-size="16" font-weight="400" fill="#14204a">Qwen3-0.6B</text>
+<rect x="270" y="167" width="2" height="32" rx="1" fill="#1d3fbf"/>
+<text x="282" y="189" font-size="17" font-weight="700" fill="#14204a">0</text>
+<text x="32" y="236" font-size="16" font-weight="400" fill="#14204a">Qwen3-1.7B</text>
+<rect x="270" y="214" width="72" height="32" rx="4" fill="#1d3fbf"/>
+<text x="352" y="236" font-size="17" font-weight="700" fill="#14204a">8</text>
+<text x="32" y="283" font-size="16" font-weight="400" fill="#14204a">Qwen3-4B</text>
+<rect x="270" y="261" width="216" height="32" rx="4" fill="#1d3fbf"/>
+<text x="496" y="283" font-size="17" font-weight="700" fill="#14204a">24</text>
+<text x="32" y="330" font-size="16" font-weight="400" fill="#14204a">Qwen3-14B</text>
+<rect x="270" y="308" width="333" height="32" rx="4" fill="#1d3fbf"/>
+<text x="613" y="330" font-size="17" font-weight="700" fill="#14204a">37</text>
+<text x="32" y="382" font-size="13.5" fill="#4a5680">NanoGPT: best fine-tuned version, from an earlier review. Qwen3 models: untouched, scored together in review 6.</text>
+</svg>
