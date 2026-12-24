@@ -6,6 +6,7 @@ Start with the [project README](../.github/README.md) for what NanoGPT is and wh
 
 | Page | What it holds |
 |---|---|
+| [Version 3 plan](version-3.md) | The active work: our own 500M model trained from scratch on the free Kaggle TPU, its gates and run record |
 | [Version 2 record](version-2.md) | Task list, design decisions, binding interfaces and the dated run record of every job, review and result |
 | [Agent handoff](agent-handoff.md) | The current resume point: what is running, what to do next and the rules that are easy to miss |
 | [Scoring rules](prompt-to-story.md) | The request-to-story task and the release gate (the `#release-gate` section is binding) |
@@ -20,7 +21,7 @@ Start with the [project README](../.github/README.md) for what NanoGPT is and wh
 | [Can the project still succeed?](research/next-steps.md) | Where the limit is, the options that remain and the decision |
 | [Teaching the model to follow new requests](research/request-following.md) | The request-following fine-tunes and copying test |
 | [Replace the tiny byte model](research/story-quality-research.md) | Why version 1 was replaced and what version 2 changed |
-| [Research notes](research/notes/) | Full notes with every figure and link: thinking in small models, pretraining on free hardware, Mixture of Experts, and free teachers and judges |
+| [Research notes](research/notes/) | Full notes with every figure and link: thinking in small models, pretraining on free hardware, Mixture of Experts, and free teachers and judges, and for version 3 the [architecture and compute](research/notes/v3-architecture.md) and [data](research/notes/v3-data.md) notes |
 
 ## Version 1
 

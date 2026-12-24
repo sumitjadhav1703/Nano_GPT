@@ -1,0 +1,236 @@
+# Version 3: our own 500M story model, trained from scratch on the free Kaggle TPU, then 1B
+
+## Context
+
+**The problem: size.** Our 33M model writes fluent stories but cannot follow open requests.
+- It passes 2–4 of 60 in every review; real stories pass 11 of 12.
+- Varied data did not help (review 8).
+- On requests like its training ones it passed 7 of 40. Its helper passed 36 of 40.
+
+**What size buys.** The Qwen3 models on the same test:
+
+| Qwen3 model | Passed (of 60) |
+|---|---:|
+| 0.6B | 0 |
+| 1.7B | 8 |
+| 4B | 21–24 |
+| 14B | 37–38 |
+
+Those models read 36 trillion tokens; we can afford about 20 billion. Ours only has to do one thing well, but it will know much less in general.
+
+**Sumit's decisions, 24 Dec:**
+- 500M first. 1B only if the speed test and the 500M result justify it.
+- Kaggle only: no free APIs, no Google TPU Research Cloud.
+- Our own model, from random weights.
+
+**The process.** Research first (done: two reports, plus the earlier notes on pretraining, MoE and thinking). Then small proxy models to choose every setting. Only then the main run.
+
+The full notes, with a source for every figure: [architecture and compute](research/notes/v3-architecture.md) and [data](research/notes/v3-data.md). Earlier notes: [pretraining on free hardware](research/notes/pretraining-on-free-hardware.md), [Mixture of Experts](research/notes/mixture-of-experts.md) and [thinking in small models](research/notes/thinking-in-small-models.md).
+
+## Compute: what is possible for free
+
+All figures are estimates from 6 × parameters × tokens.
+
+| Run | 2×T4 (19 TFLOPS, measured) | TPU v5e-8 at 40% MFU | at 15% |
+|---|---:|---:|---:|
+| 125M × 5B tokens | 54 h | 1.7 h | 4.4 h |
+| 500M × 20B | 860 h | 26 h | 70 h |
+| 1B × 20B | 1,700 h | 53 h | 140 h |
+
+- The Kaggle TPU v5e-8 has 8 chips, 1,576 TFLOPS peak and 128 GB of memory.
+- We get about 20 TPU hours a week, in sessions of up to 9 hours, one at a time, with 20 GB of saved output. These are second-hand figures; check them on Kaggle.
+- **Training goes on the TPU. The T4s make request data and score models.**
+- Small-model MFU on the v5e is unpublished, so step 3 measures it before anything else is fixed. The two reports differ by 4× on TPU hours for exactly this reason.
+
+## The recommended design
+
+Everything here is a starting point. Steps 5 and 6 test it.
+
+| Part | 500M (main) | 1B (stretch) | Why |
+|---|---|---|---|
+| Shape | 28 layers × 1280, 10 query / 2 KV heads (head 128), SwiGLU 3584, about 537M params | 32 × 1536, 12/4 heads, SwiGLU 5120, about 1.0B params | Deep and thin wins below 1B (MobileLLM: 30 layers beat 12 at 125M); GQA |
+| Kept from v2 | RMSNorm, QK-norm, RoPE, tied embeddings, no biases | same | All in `storygpt/model.py` already; QK-norm and tying are the stability and size wins |
+| New | `kv_heads` (GQA), RoPE θ 1e5, 32k byte-level BPE trained on the final mix, context 2048, packing with an intra-document mask | same | 4k vocab only suits tiny-word stories; 2048 leaves room for 300–600 words plus request and plan |
+| Optimizer | AdamW (0.9, 0.95), ε 1e-8, weight decay 0.1 (none on embeddings and norms), clip 1.0, z-loss 1e-4 | same | OLMo 2 stability set. Muon gains only 1.1× at 1B and hurts AdamW fine-tuning, so it is tested only as a proxy arm |
+| Rate and batch | Peak about 1.5e-3, batch about 0.5M tokens, from the Step Law prior | about 1e-3 | Checked by the sweep in step 5 |
+| Schedule | WSD: 1% warmup, flat, 1−sqrt decay over the last 20% | same | A flat checkpoint can be extended or branched. The decay doubles as the story anneal |
+| Precision | bf16 compute, fp32 master weights and optimizer | same | TPU-native |
+| Framework | MaxText on JAX, own config, own tokenizer and data | same | PyTorch/XLA is archived. MaxText has a Qwen3-style decoder, WSD, z-loss, packing and high v5e MFU |
+
+**Our own model, still.** MaxText is only the trainer. The shape, data, tokenizer and weights are ours, from random initialization.
+
+Weights convert to our PyTorch `StoryGPT`, so `storygpt/generate.py`, `storygpt/checks.py` and the review scripts keep working.
+
+**Left out, with reasons:**
+- **Mixture of Experts.** OLMoE's 6.9B total parameters do not fit v5e-8 with optimizer state, and the gain goes mostly to memorization, not plot logic. It gets one proxy arm in step 6; adopt it only if it beats dense by at least 0.03 nats at equal compute.
+- **Multi-token prediction.** It hurts at 0.3B.
+- **Hybrid or linear attention, very large vocabularies.** They pay only with long context.
+- **Long "thinking".** It gives no gain at 3B or below.
+- **"Thinking" in the useful form:** a short plan of 20–50 tokens before the story. It is the plan arm in step 9, and costs only data format.
+
+## Data (about 9–15B unique tokens with usable licences; no source repeats more than 4 times)
+
+**Phase 1, main pretraining (0–80% of tokens):**
+
+| Group | Share | Sources |
+|---|---:|---|
+| General | 52.5% | FineWeb-Edu 32.5%, DCLM 10%, Cosmopedia v2 textbooks 7%, Wikipedia 3% |
+| Narrative | 42.5% | Cosmopedia stories 20%, Gutenberg children's books 10%, SimpleStories 7.5%, TinyStories GPT-4 clean 5% |
+| Request → story | 5% | TinyStoriesInstruct, Cosmopedia prompt → story, templated SimpleStories attributes |
+
+**Phase 2, the anneal (WSD decay, last 20%):**
+
+| Group | Share |
+|---|---:|
+| Children's stories | 45% |
+| Request → (plan) → story | 15% |
+| Other narrative | 10% |
+| General replay | 30% |
+
+The request → (plan) → story group draws on:
+- templated pairs;
+- backtranslated pairs, where the helper writes a request for an existing story (4–6× cheaper per pair);
+- our 10k Qwen pairs.
+
+**Phase 3, fine-tuning:** 50k–200k checked request → (plan) → story pairs, loss on the answer only. These come from:
+- the existing 10k open pairs;
+- new open pairs from Qwen3-14B-AWQ on the T4s, about 1,100 kept per GPU hour, so about 25–30k a week;
+- backtranslated pairs.
+
+**Rules:**
+- Licences:
+  - Avoid WritingPrompts (Reddit) and Nemotron-CC (gated terms).
+  - Avoid any set written by Claude or Gemini, and the Gemini traces inside Dolmino.
+  - Generators are limited to Apache-2.0 or MIT models (Qwen3, Gemma 4, gpt-oss). Gemma 1–3 and Llama are out because of their derivative and naming terms.
+- Data quality:
+  - Deduplicate with MinHash, as datatrove does or with our `NearMatches`.
+  - Run the existing embargo and leak checks against all evaluation requests. The 120 sealed requests are checked only by code, as before, never read.
+- Storage: 20–40 GB as uint16 shards in private Kaggle datasets, each under the 20 GB output cap. They are built on Kaggle CPU sessions, never on the Mac.
+
+## Steps and gates
+
+Each step is TDD first, with a separate planted-bug check on new code. Each job checks cloud state before launch and receipt hashes after.
+
+### Week 0, now until 26 Dec (no GPU; the TPU quota is unused)
+
+**Step 1. Write it down.** Commit `docs/version-3.md`, with this plan, the gates and a run record. Add the two research notes under `docs/research/`. Update `AGENTS.md` (version 3 scope, TPU allowed), the handoff and memory.
+
+**Step 2. Model and conversion code.**
+- In `storygpt/model.py`: add `kv_heads` and the intra-document mask. The defaults keep v2 checkpoints loading.
+- New `storygpt/maxtext.py`:
+  - writes a MaxText config from our `Config`;
+  - converts a MaxText (Orbax) checkpoint into `StoryGPT` weights.
+- Test: a tiny random model gives the same logits in JAX and PyTorch, on CPU, forward only.
+
+**Step 3. TPU speed and resume test (about 1 TPU hour).**
+- New `cloud/tpu_bench.py` job, rendered by `cloud/render.py` with `machine_shape TpuV5E8`. It records:
+  - chip type, `free -h`, disk, MaxText install time;
+  - synthetic-data MFU at 125M, 500M and 1B;
+  - Orbax save and restore time for a 500M checkpoint;
+  - a kill-and-resume drill.
+- **Gate G1:**
+
+  | MFU at 500M | What follows |
+  |---|---|
+  | 30% or more | Plan as written |
+  | 15–30% | 500M × 10–15B |
+  | Under 15%, or MaxText will not install | Try TorchTPU or a small own JAX trainer once, then report to Sumit |
+
+### Week 1 (26 Dec – 1 Jan)
+
+**Step 4. Data build (Kaggle CPU) and new evaluation sets.**
+- New `cloud/corpus_v3.py` and `storygpt/corpus.py`. They reuse `storygpt/data.py` (`clean_story`, `NearMatches`, `Embargo`, `pack`, `write_rows`).
+- Steps: download → filter → dedupe → leak check → train the 32k tokenizer (`storygpt/tokenizer.py` gains a vocab-size option) → write shards and a manifest with hashes.
+- Then sample 100 documents per source and read them.
+- Evaluation, fixed before any training:
+  - held-out story loss per source;
+  - LAMBADA, HellaSwag and ARC-Easy, small subsets scored from answer log-probabilities;
+  - the 200 dev requests (code checks) and the 60 tuning requests.
+
+**Step 5. Learning rate and batch sweep.**
+- 50M proxy on a T4 with `cloud/train.py`. 125M proxy on the TPU.
+- For each: 3–5 rates × 1–2B tokens, and AdamW against Muon.
+- Fit the trend across the two sizes, then check 3 rates at 500M for about 0.5B tokens each.
+- Cost: about 6 TPU hours and 6 GPU hours.
+
+**Step 6. Data and architecture ablations, on the 125M proxy, about 2B tokens each.**
+- Story share of 30%, 45% or 60%.
+- Deep-thin against wide, at equal parameters.
+- Dense against MoE at equal active compute.
+- Anneal on stories against no anneal, branched from one checkpoint.
+- Change one thing at a time. Choose on held-out story loss plus the small benchmarks. DataDecide: 150M proxies choose right for 1B about 80% of the time.
+- Cost: about 8 TPU hours. Meanwhile the T4s make fine-tune data (steps 4 and 9, about 20 GPU hours).
+
+**Gate G2:** every setting is chosen from measured numbers and written in `docs/version-3.md`. Before the main run, ask Sumit, with the measured MFU, the planned tokens and the hours.
+
+### Weeks 2–4
+
+**Step 7. Main 500M run.**
+- About 20B tokens, to be adjusted at G1. It runs over 3–5 sessions of 9 hours, resuming from Orbax checkpoints carried between sessions as kernel outputs.
+- Checkpoints every hour or so are about 6.4 GB; keep the last two.
+- Each session logs loss, throughput and the small benchmarks. A loss spike or NaN stops the run, as `check_health` does now.
+- The decay is the story-heavy anneal (phase 2).
+- Cost: about 26–45 TPU hours, depending on MFU. That is 2–3 weeks of quota.
+
+**Step 8. Base model check.**
+- Convert to `StoryGPT`, then generate on CPU (no optimizer step).
+- Run the code checks and held-out loss.
+- Compare against the 33M on the same 60 + 200 requests.
+
+### Weeks 4–5
+
+**Step 9. Fine-tune.**
+- Two arms: story only, and plan then story. Peak rate about 1e-4 to 2e-4, 2–4 passes.
+- Run on the TPU, because bf16 to fp16 fine-tuning on a T4 risks overflow. The T4 is used only if a test shows fp16 is stable.
+- Cost: about 3–5 TPU hours.
+
+**Step 10. Review 9.**
+- Code checks on the 200 dev requests.
+- A blind review of the 60 tuning requests by two reviewers, with 12 real stories, the 33M arm and both new arms.
+- Use the `review8.py` method: frozen hashes, paired tests, 95% ranges, and the single-try rate beside any retry rate.
+- **Gate G3:** at least 30 of 60 is the first milestone. **Report to Sumit either way.**
+- Next options:
+  - checklist-graded DPO on the T4s;
+  - best-of-4;
+  - the 1B run, if MFU and quota allow about 50–60 TPU hours;
+  - 500M on more tokens instead.
+
+## What Sumit approved on 24 December 2026
+
+- Version 3 docs, code and tests on `v2-story-gpt`, with commits and pushes.
+- Private Kaggle jobs:
+  - **the TPU branch:** benchmark, proxies and ablations, about 15 TPU hours;
+  - CPU data builds;
+  - T4 helper data and proxies;
+  - downloading the public datasets and Apache-2.0 models listed above, on Kaggle only.
+- Up to two subagents at a time, for building, planted-bug testing and reviews.
+
+## Still ask Sumit before
+
+- The main 500M run (G2), the 1B run, and any MoE beyond the proxy arm.
+- Merging to `main`, changing the demo, publishing a model, opening the 120 sealed requests.
+
+## Verification
+
+- **Local, per step:** the full local suite, run in parallel parts at low priority. Every new path gets a failing test first.
+- **Hashes:** the protected files' hashes stay unchanged, and `git ls-files artifacts` stays empty.
+- **Equivalence:** the JAX and PyTorch logits match on a tiny model, on CPU.
+- **Cloud:** each job's receipt hash is checked. The resume drill passes before step 7.
+- **Data:** a manifest with per-source counts and hashes, the leak check run, and 100 documents per source read.
+- **Results:** reported with sample sizes and 95% ranges, one change at a time. Estimates are labelled as estimates.
+
+## Risks
+
+- **TPU speed is unknown.** At 15% MFU, 500M × 20B does not fit 3 weeks. G1 cuts the plan down before any big spend.
+- **TPU queues** can be long, and lost sessions cost quota. Hourly checkpoints limit the loss to about 1 hour.
+- **MaxText setup on Kaggle may break.** The fallback is TorchTPU, or a small JAX trainer of our own.
+- **Honest expectation:** a 500M model on 20B tokens should beat the 33M clearly. I can't promise the 30-of-60 milestone. Qwen3-1.7B, trained on 36T tokens, scored 8, but that was zero-shot on our task. Ours is trained for this task.
+- **OpenAI-generated sets** (TinyStories, SimpleStories) carry OpenAI's terms. That is fine for this private work; it must be checked before any weights are published.
+
+## Run record
+
+### 24 December 2026: plan approved
+
+- Sumit approved this plan. His choices: 500M first, then 1B; Kaggle only; no free API accounts; no Google TPU Research Cloud.
+- Two research reports were written and checked against the earlier notes. They disagree by about 4× on TPU hours, because nobody has published the MFU of a small model on the v5e. Step 3 measures it.
+- The old TPU teacher job `storygpt-v2-teacher-tpu` was cancelled while still queued on 21 December, so no TPU job of ours has run yet.

@@ -1,6 +1,6 @@
 # NanoGPT project plan
 
-This is the active plan for agents in this workspace. Read the [version 2 record](docs/version-2.md) first: it has the task list, the binding interfaces and the run record. [Version 1](docs/version-1.md) explains the earlier attempt and its mistakes. The [project guide](docs/README.md) maps the workspace.
+This is the active plan for agents in this workspace. Read the [version 3 plan](docs/version-3.md) first: it is the active work. The [version 2 record](docs/version-2.md) has the earlier task list, the binding interfaces and the run record. [Version 1](docs/version-1.md) explains the earlier attempt and its mistakes. The [project guide](docs/README.md) maps the workspace.
 
 ## Goal and boundaries
 
@@ -8,8 +8,10 @@ Build and deploy a small GPT that takes a natural-language request and writes a 
 
 Sumit approved a fresh start on 20 December 2026. Version 2 uses its own modern decoder in `storygpt/`. The version 1 rule that the model must use the original lecture classes no longer applies.
 
+On 24 December 2026 Sumit approved version 3: our own model of about 500M parameters, trained from random weights on the free Kaggle TPU v5e-8 (JAX, with MaxText as the trainer), then 1B if the results justify it. Kaggle only: no paid services, no free API accounts and no Google TPU Research Cloud.
+
 - Keep `gpt.py`, `bigram.py`, `input.txt`, `more.txt` and the root `README.md` byte for byte. Both Python files start training when imported, so never import or run them. Version 1 code in `nanogpt/` reads them through hash checks and serves the current demo, so leave it working. Credit Andrej Karpathy for the version 1 decoder.
-- Run every optimizer step on a free cloud CUDA GPU, including steps inside tests. Prefer Kaggle, with free Colab as the fallback. Never train on the Mac. Checks without an optimizer step can run locally. No paid infrastructure.
+- Run every optimizer step on a free Kaggle accelerator, either a CUDA GPU or, for version 3, the TPU. This includes steps inside tests. Free Colab is the fallback. Never train on the Mac. Checks without an optimizer step can run locally. No paid infrastructure.
 - Keep corpora, weights, optimizer states, the embargo, sealed requests and answer keys private under `artifacts/`. Keep credentials out of files, logs and published artifacts.
 - Never open `artifacts/nanogpt-story-v1/prompts-final.json` until one final model, sampler and retry limit are frozen and Sumit approves.
 
@@ -18,9 +20,10 @@ Sumit approved a fresh start on 20 December 2026. Version 2 uses its own modern 
 - Merging version 2 into `main`, because `main` updates the public demo. Sumit approved the first merge on 22 December 2026; it changed no demo file. Each later merge needs his approval again.
 - Changing the public demo or its weights.
 - Opening the 120 sealed requests.
-- Starting a second long training run.
+- Starting a long training run, including the version 3 main 500M run, the 1B run and any Mixture of Experts beyond the proxy ablation.
+- Publishing a model.
 
-Private Kaggle jobs, and commits and pushes to `v2-story-gpt`, are approved for the version 2 plan.
+Private Kaggle jobs, and commits and pushes to `v2-story-gpt`, are approved for the version 2 and version 3 plans. For version 3 that covers the TPU speed test, the proxy and ablation runs (about 15 TPU hours), the CPU data builds and the T4 helper data.
 
 ## How to work
 
@@ -29,7 +32,7 @@ Private Kaggle jobs, and commits and pushes to `v2-story-gpt`, are approved for 
 3. **Testers are separate from builders.** A test counts only after it has failed on a broken version. A third agent plants realistic bugs, and every critical one must be caught.
 4. **Nothing long runs before the rehearsal passes.** That means the local tests, the cloud tests, the data checks, and a kill-and-resume drill with the real training script.
 5. **Report results as measured.** Give counts with their sample size. Label estimates. Change one thing at a time when comparing models.
-6. **Update the version 2 record** after each milestone with verified evidence, hashes and links.
+6. **Update the version 3 plan's run record** after each milestone with verified evidence, hashes and links.
 
 Templates for Codex agents are in `tooling/codex/`. Check cloud state before launching a job, so that no job runs twice.
 
