@@ -22,6 +22,10 @@ class StoryTokenizer:
     def load(cls, path):
         return cls(Tokenizer.from_file(str(path)))
 
+    @property
+    def vocab_size(self):
+        return self._tokenizer.get_vocab_size()
+
     def save(self, path):
         Path(path).write_text(self._tokenizer.to_str(pretty=True), encoding="utf-8")
 

@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from storygpt.model import Config, RMSNorm, StoryGPT, summed_loss
 
 TINY = Config(vocab_size=97, context=24, width=32, layers=3, heads=4, hidden=48)
+GQA = Config(vocab_size=97, context=24, width=32, layers=3, heads=4, kv_heads=2, hidden=48)
 
 
 def build(config=TINY, seed=0):
@@ -38,7 +39,8 @@ class ModelTests(unittest.TestCase):
         self.assertEqual(sum(p.numel() for p in model.parameters()), 33_238_784)
 
     def test_config_rejects_impossible_heads(self):
-        for settings in ({"width": 30, "heads": 4}, {"width": 12, "heads": 4}):
+        for settings in ({"width": 30, "heads": 4}, {"width": 12, "heads": 4}, {"heads": 8, "kv_heads": 3},
+                         {"heads": 8, "kv_heads": 0}, {"heads": 8, "kv_heads": 16}):
             with self.subTest(settings), self.assertRaises(ValueError):
                 Config(**settings)
 
@@ -59,6 +61,59 @@ class ModelTests(unittest.TestCase):
             official.tie_weights()
             with self.subTest(attention), torch.no_grad():
                 torch.testing.assert_close(model(tokens), official(tokens).logits, atol=1e-4, rtol=1e-5)
+
+    def test_grouped_query_logits_equal_the_official_qwen3(self):
+        from transformers import Qwen3Config, Qwen3ForCausalLM
+
+        model, tokens = build(GQA), tokens_like()
+        self.assertEqual(model.layers[0].self_attn.k_proj.weight.shape, (2 * GQA.head_dim, GQA.width))
+        for attention in ("eager", "sdpa"):
+            official = Qwen3ForCausalLM(Qwen3Config(
+                vocab_size=GQA.vocab_size, hidden_size=GQA.width, intermediate_size=GQA.hidden,
+                num_hidden_layers=GQA.layers, num_attention_heads=GQA.heads, num_key_value_heads=2,
+                head_dim=GQA.head_dim, max_position_embeddings=GQA.context, hidden_act="silu", rms_norm_eps=1e-6,
+                tie_word_embeddings=True, attention_bias=False, attention_dropout=0.0,
+                rope_parameters={"rope_type": "default", "rope_theta": 10000.0},
+                attn_implementation=attention)).eval()
+            official.model.load_state_dict(model.state_dict())
+            official.tie_weights()
+            with self.subTest(attention), torch.no_grad():
+                torch.testing.assert_close(model(tokens), official(tokens).logits, atol=1e-4, rtol=1e-5)
+
+    def test_kv_heads_default_to_heads_so_old_configs_still_match(self):
+        self.assertEqual(Config(heads=8).num_kv_heads, 8)
+        self.assertEqual(GQA.num_kv_heads, 2)
+        saved = {"vocab_size": 97, "context": 24, "width": 32, "layers": 3, "heads": 4, "hidden": 48,
+                 "rope_theta": 10000.0, "norm_eps": 1e-6}  # a version 2 checkpoint's config, without kv_heads
+        self.assertEqual(Config(**saved), TINY)
+        self.assertEqual(set(build(Config(**saved)).state_dict()), set(build().state_dict()))
+
+    def test_packed_documents_see_only_themselves(self):
+        for config in (TINY, GQA):
+            model, tokens = build(config), tokens_like(config)
+            for cut in (1, 10, config.context - 1):
+                segments = torch.ones_like(tokens)
+                segments[:, cut:] = 2
+                with self.subTest(config=config, cut=cut), torch.no_grad():
+                    packed = model(tokens, segments=segments)
+                    torch.testing.assert_close(packed[:, :cut], model(tokens[:, :cut]), atol=1e-4, rtol=1e-5)
+                    # Rotary attention depends only on distance, so the second document needs no position reset.
+                    torch.testing.assert_close(packed[:, cut:], model(tokens[:, cut:]), atol=1e-4, rtol=1e-5)
+            with torch.no_grad():
+                torch.testing.assert_close(model(tokens, segments=torch.full_like(tokens, 3)), model(tokens))
+
+    def test_segments_differ_per_row(self):
+        model, tokens = build(GQA), tokens_like(GQA)
+        segments = torch.tensor([[1] * 5 + [2] * 19, [1] * 24])
+        with torch.no_grad():
+            packed = model(tokens, segments=segments)
+            torch.testing.assert_close(packed[0, 5:], model(tokens[:1, 5:])[0], atol=1e-4, rtol=1e-5)
+            torch.testing.assert_close(packed[1], model(tokens[1:])[0], atol=1e-4, rtol=1e-5)
+
+    def test_segments_refuse_a_cache(self):
+        model, tokens = build(), tokens_like()
+        with self.assertRaisesRegex(ValueError, "segments"):
+            model(tokens, model.new_cache(), segments=torch.ones_like(tokens))
 
     def test_changed_future_tokens_leave_earlier_logits_alone(self):
         model, tokens = build(), tokens_like()
@@ -112,17 +167,18 @@ class ModelTests(unittest.TestCase):
         torch.testing.assert_close(loss, expected)
 
     def test_cached_generation_equals_the_full_forward_everywhere(self):
-        model, tokens = build(), tokens_like(batch=3)
-        with torch.no_grad():
-            full = model(tokens)
-            for prefill in (1, 7, TINY.context):
+        for config in (TINY, GQA):
+            model, tokens = build(config), tokens_like(batch=3)
+            with self.subTest(config=config), torch.no_grad():
+                full = model(tokens)
+                for prefill in (1, 7, TINY.context):
+                    cache = model.new_cache()
+                    parts = [model(tokens[:, :prefill], cache)]
+                    parts += [model(tokens[:, i:i + 1], cache) for i in range(prefill, TINY.context)]
+                    torch.testing.assert_close(torch.cat(parts, 1), full, atol=2e-5, rtol=1e-5)
                 cache = model.new_cache()
-                parts = [model(tokens[:, :prefill], cache)]
-                parts += [model(tokens[:, i:i + 1], cache) for i in range(prefill, TINY.context)]
-                torch.testing.assert_close(torch.cat(parts, 1), full, atol=2e-5, rtol=1e-5)
-            cache = model.new_cache()
-            chunks = [model(part, cache) for part in tokens.split((5, 9, 10), 1)]
-            torch.testing.assert_close(torch.cat(chunks, 1), full, atol=2e-5, rtol=1e-5)
+                chunks = [model(part, cache) for part in tokens.split((5, 9, 10), 1)]
+                torch.testing.assert_close(torch.cat(chunks, 1), full, atol=2e-5, rtol=1e-5)
 
     def test_refuses_to_run_past_the_context(self):
         model = build()

@@ -20,16 +20,23 @@ class Config:
     hidden: int = 1344
     rope_theta: float = 10000.0
     norm_eps: float = 1e-6
+    kv_heads: int | None = None  # grouped-query attention; None means one key and value head per query head
 
     def __post_init__(self):
         if self.width % self.heads:
             raise ValueError(f"width {self.width} is not divisible by heads {self.heads}")
+        if self.kv_heads is not None and not (0 < self.kv_heads <= self.heads and self.heads % self.kv_heads == 0):
+            raise ValueError(f"heads {self.heads} cannot share {self.kv_heads} key and value heads")
         if self.head_dim % 2:
             raise ValueError(f"head dimension {self.head_dim} must be even for rotary positions")
 
     @property
     def head_dim(self):
         return self.width // self.heads
+
+    @property
+    def num_kv_heads(self):
+        return self.kv_heads or self.heads
 
 
 class RMSNorm(nn.Module):
@@ -55,18 +62,17 @@ class Attention(nn.Module):
         super().__init__()
         self.head_dim = config.head_dim
         self.q_proj = nn.Linear(config.width, config.width, bias=False)
-        self.k_proj = nn.Linear(config.width, config.width, bias=False)
-        self.v_proj = nn.Linear(config.width, config.width, bias=False)
+        self.k_proj = nn.Linear(config.width, config.num_kv_heads * config.head_dim, bias=False)
+        self.v_proj = nn.Linear(config.width, config.num_kv_heads * config.head_dim, bias=False)
         self.o_proj = nn.Linear(config.width, config.width, bias=False)
         self.q_norm = RMSNorm(config.head_dim, config.norm_eps)
         self.k_norm = RMSNorm(config.head_dim, config.norm_eps)
 
-    def forward(self, x, cos, sin, cache, index):
+    def forward(self, x, cos, sin, cache, index, mask):
         batch, length, width = x.shape
         q, k, v = (project(x).view(batch, length, -1, self.head_dim).transpose(1, 2)
                    for project in (self.q_proj, self.k_proj, self.v_proj))
         q, k = rotate(self.q_norm(q), cos, sin), rotate(self.k_norm(k), cos, sin)
-        mask = None
         if cache is not None:
             if cache[index] is not None:
                 k, v = (torch.cat(pair, 2) for pair in zip(cache[index], (k, v)))
@@ -74,7 +80,8 @@ class Attention(nn.Module):
                 past = k.size(2) - length
                 mask = torch.ones(length, k.size(2), dtype=torch.bool, device=x.device).tril(past)
             cache[index] = k, v
-        y = F.scaled_dot_product_attention(q, k, v, attn_mask=mask, is_causal=mask is None)
+        y = F.scaled_dot_product_attention(q, k, v, attn_mask=mask, is_causal=mask is None,
+                                           enable_gqa=k.size(1) != q.size(1))
         return self.o_proj(y.transpose(1, 2).reshape(batch, length, width))
 
 
@@ -97,8 +104,8 @@ class Block(nn.Module):
         self.post_attention_layernorm = RMSNorm(config.width, config.norm_eps)
         self.mlp = MLP(config)
 
-    def forward(self, x, cos, sin, cache, index):
-        x = x + self.self_attn(self.input_layernorm(x), cos, sin, cache, index)
+    def forward(self, x, cos, sin, cache, index, mask):
+        x = x + self.self_attn(self.input_layernorm(x), cos, sin, cache, index, mask)
         return x + self.mlp(self.post_attention_layernorm(x))
 
 
@@ -124,15 +131,22 @@ class StoryGPT(nn.Module):
         """An empty cache. Every forward call that receives it appends its tokens."""
         return [None] * self.config.layers
 
-    def forward(self, tokens, cache=None):
+    def forward(self, tokens, cache=None, segments=None):
+        """Segments, when given, number the packed documents of each row: a token sees only its own document."""
         start = cache[0][0].size(2) if cache and cache[0] is not None else 0
         stop = start + tokens.size(1)
         if stop > self.config.context:
             raise ValueError(f"{stop} tokens do not fit the {self.config.context}-token context")
+        mask = None
+        if segments is not None:
+            if cache is not None:
+                raise ValueError("segments are for packed training rows and do not work with a cache")
+            causal = torch.ones(tokens.size(1), tokens.size(1), dtype=torch.bool, device=tokens.device).tril()
+            mask = (segments[:, None, :, None] == segments[:, None, None, :]) & causal
         x = self.embed_tokens(tokens)
         cos, sin = self.cos[start:stop], self.sin[start:stop]
         for index, layer in enumerate(self.layers):
-            x = layer(x, cos, sin, cache, index)
+            x = layer(x, cos, sin, cache, index, mask)
         return F.linear(self.norm(x), self.embed_tokens.weight)
 
 

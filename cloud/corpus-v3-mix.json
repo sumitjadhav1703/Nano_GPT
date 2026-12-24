@@ -1,0 +1,258 @@
+{
+ "schema": "storygpt-mix-v1",
+ "row": 2049,
+ "vocab_size": 32768,
+ "validation": 1000,
+ "tokenizer_sample_bytes": 500000000,
+ "sources": {
+  "fineweb_edu": {
+   "dataset": "HuggingFaceTB/smollm-corpus",
+   "config": "fineweb-edu-dedup",
+   "revision": "3ba9d605774198c5868892d7a8deda78031a781f",
+   "license": "ODC-BY",
+   "text": "text",
+   "where": {
+    "metadata.int_score": {
+     ">=": 3
+    }
+   }
+  },
+  "fineweb_edu_top": {
+   "dataset": "HuggingFaceTB/smollm-corpus",
+   "revision": "3ba9d605774198c5868892d7a8deda78031a781f",
+   "license": "ODC-BY",
+   "text": "text",
+   "where": {
+    "metadata.int_score": {
+     ">=": 4
+    }
+   },
+   "data_files": "fineweb-edu-dedup/train-002[0-3]?-of-00234.parquet"
+  },
+  "dclm_edu": {
+   "dataset": "HuggingFaceTB/dclm-edu",
+   "revision": "dbad8ad71224482740cd9c9d353591adbf62fe04",
+   "license": "CC-BY-4.0",
+   "text": "text",
+   "where": {
+    "edu_int_score": {
+     ">=": 1
+    }
+   }
+  },
+  "cosmo_textbooks": {
+   "dataset": "HuggingFaceTB/smollm-corpus",
+   "config": "cosmopedia-v2",
+   "revision": "3ba9d605774198c5868892d7a8deda78031a781f",
+   "license": "ODC-BY",
+   "text": "text",
+   "where": {
+    "format": {
+     "not_in": [
+      "story",
+      "story_children",
+      "story_forums",
+      "story_life_lessons",
+      "story_morality",
+      "story_reddit"
+     ]
+    }
+   }
+  },
+  "wikipedia": {
+   "dataset": "HuggingFaceFW/finewiki",
+   "config": "en",
+   "revision": "8bd13e72e6a002407649b3e898535f42ceb1aeb9",
+   "license": "CC-BY-SA-4.0 and GFDL",
+   "text": "text"
+  },
+  "wikipedia_simple": {
+   "dataset": "HuggingFaceFW/finewiki",
+   "config": "simple",
+   "revision": "8bd13e72e6a002407649b3e898535f42ceb1aeb9",
+   "license": "CC-BY-SA-4.0 and GFDL",
+   "text": "text"
+  },
+  "cosmo_stories": {
+   "dataset": "HuggingFaceTB/cosmopedia",
+   "config": "stories",
+   "revision": "0ae6ec63f91742bd2d1eaef4f02232c55d719385",
+   "license": "Apache-2.0",
+   "text": "text",
+   "story": true
+  },
+  "cosmo_children_stories": {
+   "dataset": "HuggingFaceTB/cosmopedia",
+   "config": "stories",
+   "revision": "0ae6ec63f91742bd2d1eaef4f02232c55d719385",
+   "license": "Apache-2.0",
+   "text": "text",
+   "story": true,
+   "where": {
+    "format": {
+     "in": [
+      "story_children"
+     ]
+    }
+   }
+  },
+  "cosmo_v2_stories": {
+   "dataset": "HuggingFaceTB/smollm-corpus",
+   "config": "cosmopedia-v2",
+   "revision": "3ba9d605774198c5868892d7a8deda78031a781f",
+   "license": "ODC-BY",
+   "text": "text",
+   "story": true,
+   "where": {
+    "format": {
+     "in": [
+      "story",
+      "story_children",
+      "story_forums",
+      "story_life_lessons",
+      "story_morality",
+      "story_reddit"
+     ]
+    }
+   }
+  },
+  "cosmo_story_requests": {
+   "dataset": "HuggingFaceTB/cosmopedia",
+   "config": "stories",
+   "revision": "0ae6ec63f91742bd2d1eaef4f02232c55d719385",
+   "license": "Apache-2.0",
+   "text": "text",
+   "story": true,
+   "request": "{prompt}",
+   "dedup": "requests"
+  },
+  "gutenberg_children": {
+   "dataset": "common-pile/project_gutenberg",
+   "revision": "01dc90a5002f8977c7fb03a372c14bca29c65cf1",
+   "license": "Public domain (US)",
+   "text": "text",
+   "story": true,
+   "unwrap": true,
+   "where": {
+    "id": {
+     "in": "@gutenberg_children"
+    }
+   },
+   "max_epochs": 2
+  },
+  "gutenberg_fiction": {
+   "dataset": "common-pile/project_gutenberg",
+   "revision": "01dc90a5002f8977c7fb03a372c14bca29c65cf1",
+   "license": "Public domain (US)",
+   "text": "text",
+   "story": true,
+   "unwrap": true,
+   "where": {
+    "id": {
+     "in": "@gutenberg_fiction"
+    }
+   }
+  },
+  "simplestories": {
+   "dataset": "SimpleStories/SimpleStories",
+   "revision": "e63b8adc3b1a1bdc7cac5b500d150b71346b0628",
+   "license": "MIT",
+   "text": "story",
+   "filter": "story",
+   "story": true,
+   "max_epochs": 2
+  },
+  "simplestories_requests": {
+   "dataset": "SimpleStories/SimpleStories",
+   "revision": "e63b8adc3b1a1bdc7cac5b500d150b71346b0628",
+   "license": "MIT",
+   "text": "story",
+   "filter": "story",
+   "story": true,
+   "dedup": "requests",
+   "request": "Write a {style} story about {topic}. Its theme is {theme}, and it uses {feature}."
+  },
+  "tinystories": {
+   "dataset": "karpathy/tinystories-gpt4-clean",
+   "revision": "0397e27157956705a0260709da3095bb9c43d6a7",
+   "license": "CDLA-Sharing-1.0",
+   "text": "text",
+   "filter": "story",
+   "story": true,
+   "max_epochs": 2
+  },
+  "tinystories_instruct": {
+   "dataset": "roneneldan/TinyStoriesInstruct",
+   "revision": "ee050ed1f8720795be342921335e821856a2b42e",
+   "license": "none stated (TinyStories is CDLA-Sharing-1.0)",
+   "text": "text",
+   "format": "tinystories_instruct",
+   "filter": "story",
+   "story": true,
+   "dedup": "requests"
+  }
+ },
+ "phases": {
+  "phase1": {
+   "tokens": 16000000000,
+   "parts": 2,
+   "shares": {
+    "fineweb_edu": 0.325,
+    "dclm_edu": 0.1,
+    "cosmo_textbooks": 0.07,
+    "wikipedia": 0.03,
+    "cosmo_stories": 0.15,
+    "cosmo_v2_stories": 0.05,
+    "gutenberg_children": 0.07,
+    "gutenberg_fiction": 0.03,
+    "simplestories": 0.075,
+    "tinystories": 0.05,
+    "tinystories_instruct": 0.02,
+    "cosmo_story_requests": 0.015,
+    "simplestories_requests": 0.015
+   }
+  },
+  "phase2": {
+   "tokens": 4000000000,
+   "parts": 1,
+   "shares": {
+    "simplestories": 0.15,
+    "tinystories": 0.125,
+    "cosmo_children_stories": 0.1,
+    "gutenberg_children": 0.075,
+    "tinystories_instruct": 0.05,
+    "simplestories_requests": 0.05,
+    "cosmo_story_requests": 0.05,
+    "cosmo_stories": 0.05,
+    "gutenberg_fiction": 0.05,
+    "fineweb_edu_top": 0.15,
+    "cosmo_textbooks": 0.1,
+    "wikipedia_simple": 0.05
+   }
+  },
+  "smoke": {
+   "tokens": 40000000,
+   "parts": 1,
+   "validation": 50,
+   "tokenizer_sample_bytes": 30000000,
+   "shares": {
+    "cosmo_children_stories": 0.0625,
+    "cosmo_stories": 0.0625,
+    "cosmo_story_requests": 0.0625,
+    "cosmo_textbooks": 0.0625,
+    "cosmo_v2_stories": 0.0625,
+    "dclm_edu": 0.0625,
+    "fineweb_edu": 0.0625,
+    "fineweb_edu_top": 0.0625,
+    "gutenberg_children": 0.0625,
+    "gutenberg_fiction": 0.0625,
+    "simplestories": 0.0625,
+    "simplestories_requests": 0.0625,
+    "tinystories": 0.0625,
+    "tinystories_instruct": 0.0625,
+    "wikipedia": 0.0625,
+    "wikipedia_simple": 0.0625
+   }
+  }
+ }
+}

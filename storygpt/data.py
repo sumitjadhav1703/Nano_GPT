@@ -141,8 +141,8 @@ class Embargo:
                    for topics, constraints in self.pairs)
 
 
-def pack(documents, window=WINDOW):
-    """Yield rows of 513 tokens that hold whole documents.
+def pack(documents, window=WINDOW, row=ROW):
+    """Yield rows of `row` tokens that hold whole documents.
 
     Each row starts with the oldest waiting document. One or two others that fill the row best join it.
     """
@@ -166,7 +166,7 @@ def pack(documents, window=WINDOW):
 
     while True:
         while count < window and (document := next(documents, None)) is not None:
-            if not 0 < len(document) <= ROW:
+            if not 0 < len(document) <= row:
                 raise ValueError(f"A document of {len(document)} tokens does not fit a row")
             entry = [document]
             waiting[len(document)].append(entry)
@@ -177,8 +177,8 @@ def pack(documents, window=WINDOW):
             order.popleft()
         if not order:
             return
-        row = [take(len(order[0][0]))]
-        room = ROW - len(row[0])
+        chosen = [take(len(order[0][0]))]
+        room = row - len(chosen[0])
         while (single := longest(room)) > 0:
             best = room - single, (single,)
             shorter = lengths & ((1 << (room // 2 + 1)) - 1)
@@ -188,9 +188,9 @@ def pack(documents, window=WINDOW):
                 high = longest(room - low)
                 if high > low or high == low and len(waiting[low]) > 1:
                     best = min(best, (room - low - high, (low, high)))
-            row += map(take, best[1])
+            chosen += map(take, best[1])
             room = best[0]
-        yield np.concatenate([*row, np.full(room, PAD, dtype=np.uint16)])
+        yield np.concatenate([*chosen, np.full(room, PAD, dtype=np.uint16)])
 
 
 # Work that runs in the worker processes. _state holds what one stage needs.
@@ -252,9 +252,9 @@ def _count_claims(stats, claims):
 class Workers:
     """A process pool that keeps the input order and never queues more than it can soon finish."""
 
-    def __init__(self, count, *state):
+    def __init__(self, count, *state, start=_start):
         self.count = count
-        self.pool = ProcessPoolExecutor(count, get_context("spawn"), _start, state)
+        self.pool = ProcessPoolExecutor(count, get_context("spawn"), start, state)
 
     def __enter__(self):
         return self

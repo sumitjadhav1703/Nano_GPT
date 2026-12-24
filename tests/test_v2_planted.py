@@ -91,7 +91,8 @@ class StepTests(unittest.TestCase):
 
     def test_the_default_model_is_the_documented_one(self):
         self.assertEqual(vars(Config()), {"vocab_size": 4096, "context": 512, "width": 512, "layers": 10, "heads": 8,
-                                          "hidden": 1344, "rope_theta": 10000.0, "norm_eps": 1e-6})
+                                          "hidden": 1344, "rope_theta": 10000.0, "norm_eps": 1e-6,
+                                          "kv_heads": None})
 
 
 class LoopTests(unittest.TestCase):
