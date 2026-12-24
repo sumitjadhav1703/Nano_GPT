@@ -1,6 +1,7 @@
 """Version 3 corpus builder checks, on small in-memory sources. No optimizer step and no download."""
 
 from collections import Counter
+from functools import partial
 import hashlib
 import json
 from pathlib import Path
@@ -8,6 +9,7 @@ import random
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 import numpy as np
 
@@ -15,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from storygpt.corpus import (KeySet, RequestLeaks, build, gutenberg_ids, instruct_rows, load_mix, request_fingerprints,
                              sections, source_rows)
+from storygpt.data import pack
 from storygpt.tokenizer import END, PAD, REQUEST, STORY, StoryTokenizer, train_tokenizer
 
 SYLLABLES = ["ka", "lo", "mi", "ne", "ru", "ta", "vo", "si", "pe", "do", "ga", "fu", "zi", "bo", "he", "ju"]
@@ -118,6 +121,9 @@ class MixTests(unittest.TestCase):
                  for n in range(800)]
         pairs[30] = {"prompt": cls.leaked.replace("Write", "Please write"), "text": text(rng, "Delta", 30)}
         pairs[31] = {"prompt": "Write anything.", "text": beta[200]["text"]}      # another namespace keeps it
+        cls.embargoed_pair = text(rng, "Delta", 40) + " The moon base had a green rope."
+        pairs[40] = {"prompt": "Write about the sky.", "text": cls.embargoed_pair}  # an innocent request
+        pairs[41] = {"prompt": "Write about rain.", "text": alpha[2]["text"]}     # an alpha validation document
         cls.fake = Fake({"alpha": alpha, "beta": beta, "gamma": gamma, "delta": pairs})
         cls.mix = mix_document(
             {"alpha": spec("alpha", story=True), "beta": spec("beta", story=True),
@@ -184,12 +190,19 @@ class MixTests(unittest.TestCase):
         self.assertTrue(any(text_.startswith("Alpha n61 ") for text_ in self.texts))
         self.assertEqual(self.manifest["sources"]["alpha"]["dropped"]["embargo"], 1)
         self.assertFalse(any("lighthouse" in (request or "") for request in self.requests))
+        self.assertNotIn("Write about the sky.", self.requests)
+        self.assertEqual(self.manifest["sources"]["delta"]["dropped"]["embargo"], 1)
+
+    def test_validation_documents_reach_every_namespace(self):
+        self.assertNotIn("Write about rain.", self.requests)
+        self.assertEqual(self.manifest["sources"]["delta"]["dropped"]["near_duplicate"], 1)
         self.assertEqual(self.manifest["sources"]["delta"]["dropped"]["request_leak"], 1)
 
     def test_where_filter(self):
         numbers = [int(text_.split()[1][1:]) for text_ in self.texts if text_.startswith("Gamma ")]
         self.assertTrue(numbers)
         self.assertFalse([number for number in numbers if number % 3 == 0])
+        self.assertTrue([number for number in numbers if number % 3 == 1])   # score 1 meets ">= 1"
 
     def test_validation_files(self):
         for name in ("alpha", "beta", "gamma", "delta"):
@@ -209,6 +222,8 @@ class MixTests(unittest.TestCase):
         self.assertEqual(json.loads((self.out / "manifest.json").read_text()), self.manifest)
         self.assertEqual(self.manifest["tokenizer"]["vocab_size"], 600)
         self.assertFalse(self.manifest["stopped_by_cap"])
+        self.assertEqual(self.manifest["mix_sha256"],
+                         hashlib.sha256(json.dumps(self.mix, sort_keys=True).encode()).hexdigest())
 
     def test_same_bytes_with_one_worker(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -246,6 +261,30 @@ class LimitTests(unittest.TestCase):
         self.assertLessEqual(sum(sizes.values()) - sizes["manifest.json"], 230_000 - 65_536)
         self.assertLessEqual(max(record["rows"] for record in manifest["shards"].values()), 50)
 
+    def test_shares_hold_inside_the_first_shard(self):
+        # Packing fills rows from a window of waiting documents, so a shard can lean towards the sources whose
+        # lengths fit best within one window. A real shard holds about 1M documents against a window of 4096; here
+        # a window of 8 against about 300 documents a shard gives the same proportion.
+        rng = random.Random(7)
+        fake = Fake({tag: [{"text": text(rng, tag, n)} for n in range(2000)] for tag in ("Alpha", "Beta", "Gamma")})
+        shares = {"Alpha": .5, "Beta": .3, "Gamma": .2}
+        mix = mix_document({tag: spec(tag) for tag in shares}, shares, 120_000)
+        with mock.patch("storygpt.corpus.pack", partial(pack, window=8)):
+            out, manifest = self.run_build(mix, open_rows=fake, shard_bytes=ROW * 2 * 100)
+        self.assertGreater(len(manifest["shards"]), 4)
+        tokenizer = StoryTokenizer.load(out / "tokenizer.json")
+        rows = np.fromfile(out / next(iter(manifest["shards"])), dtype="<u2").reshape(-1, ROW)
+        tokens, current = Counter(), []
+        for token in rows.ravel().tolist():
+            if token != PAD:
+                current.append(token)
+            if token == END:
+                tokens[tag_of(tokenizer, current)] += len(current)
+                current = []
+        total = sum(tokens.values())
+        for tag, share in shares.items():
+            self.assertAlmostEqual(tokens[tag] / total, share, delta=.04, msg=tag)
+
     def test_repeats_stop_at_the_epoch_limit(self):
         rng = random.Random(2)
         alpha = [{"text": text(rng, "Alpha", n)} for n in range(60)]
@@ -266,16 +305,24 @@ class LimitTests(unittest.TestCase):
         rng = random.Random(3)
         fake = Fake({"a": [{"text": text(rng, "Alpha", n)} for n in range(1500)]})
         mix = mix_document({"a": spec("a")}, {"a": 1.0}, 20_000)
-        seen = []
+        seen, written = [], 0
         for part in range(2):
             out, manifest = self.run_build(mix, f"part{part}", open_rows=fake, part=part, parts=2)
             self.assertEqual(manifest["part"], part)
+            self.assertEqual(manifest["planned_tokens"], 10_000)
+            self.assertEqual(manifest["sources"]["a"]["budget_tokens"], 10_000)
+            # A clean source: nothing is a near copy, so the first training row is not a validation row.
+            self.assertEqual(manifest["sources"]["a"]["dropped"].get("near_duplicate", 0), 0)
+            self.assertEqual(manifest["validation"]["val-a.bin"]["documents"], 5)
+            written += manifest["totals"]["tokens"]
             tokenizer, documents = shard_documents(out, manifest)
             seen.append({" ".join(tokenizer.decode(document).split()[:2]) for document in documents})
             seen.append((manifest["validation"]["val-a.bin"]["sha256"], manifest["tokenizer"]["sha256"]))
         self.assertFalse(seen[0] & seen[2])
         self.assertEqual(seen[1], seen[3])
         self.assertGreater(min(len(seen[0]), len(seen[2])), 50)
+        self.assertGreaterEqual(written, 20_000)
+        self.assertLess(written, 20_000 + 2 * ROW)
 
     def test_long_documents_are_cut_into_sections_and_rows(self):
         rng = random.Random(4)
