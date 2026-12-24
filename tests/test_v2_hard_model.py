@@ -115,7 +115,7 @@ class LoopTests(unittest.TestCase):
     def test_updates_see_the_file_rows_in_order_through_a_resume_and_the_wrap(self):
         seen, rates = [], []
 
-        def record(model, optimizer, scaler, batches, rate):
+        def record(model, optimizer, scaler, batches, rate, documents=False):
             self.assertEqual([len(rows) for rows in batches], [2, 2])
             seen.extend(torch.cat(batches).numpy())
             rates.append(rate)
@@ -134,7 +134,7 @@ class LoopTests(unittest.TestCase):
         def evaluate(*_):
             return {"mean_loss": measured[current[0]]}
 
-        def update(model, optimizer, scaler, batches, rate):
+        def update(model, optimizer, scaler, batches, rate, documents=False):
             current[0] = 1 + round(math.log(rate / 1e-3, 0.5))  # the rate halves after every step
             return stand_in_update(model, optimizer, scaler, batches, rate)
 

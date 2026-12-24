@@ -330,7 +330,7 @@ class CheckpointTests(unittest.TestCase):
             train.check_recipe({k: v for k, v in saved.items() if k != "peak_lr"}, saved)
 
 
-def stand_in_update(model, optimizer, scaler, batches, rate):
+def stand_in_update(model, optimizer, scaler, batches, rate, documents=False):
     """Report a loss that depends on the rows of every rank and on the rate, and change nothing."""
     total, targets = train.combine([sum(int(rows.sum()) for rows in batches),
                                     sum(int((rows[:, 1:] != 0).sum()) for rows in batches)], CPU)
@@ -517,7 +517,7 @@ class LoopTests(unittest.TestCase):
     def test_init_starts_a_new_run_from_the_exported_weights_and_measures_them_first(self):
         init, out, seen = self.exported(), self.root / "run", []
 
-        def remember(model, optimizer, scaler, batches, rate):
+        def remember(model, optimizer, scaler, batches, rate, documents=False):
             seen.append(({k: v.clone() for k, v in model.state_dict().items()}, len(optimizer.state), rate))
             return stand_in_update(model, optimizer, scaler, batches, rate)
 

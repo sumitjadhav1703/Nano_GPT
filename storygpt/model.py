@@ -7,7 +7,7 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 
-from .tokenizer import PAD
+from .tokenizer import END, PAD
 
 
 @dataclass(frozen=True)
@@ -150,9 +150,18 @@ class StoryGPT(nn.Module):
         return F.linear(self.norm(x), self.embed_tokens.weight)
 
 
-def summed_loss(model, rows):
-    """Return the summed cross entropy of packed rows and the number of non-pad targets."""
+def segments(rows):
+    """Number the documents of packed rows: a new one starts after each END."""
+    ends = (rows == END).long()
+    return ends.cumsum(1) - ends
+
+
+def summed_loss(model, rows, documents=False):
+    """Return the summed cross entropy of packed rows and the number of non-pad targets.
+
+    With documents, each token attends only to its own document (version 3 corpus rows)."""
     rows = rows.long()
     targets = rows[:, 1:].flatten()
-    logits = model(rows[:, :-1]).flatten(0, 1).float()
+    inputs = rows[:, :-1]
+    logits = model(inputs, segments=segments(inputs) if documents else None).flatten(0, 1).float()
     return F.cross_entropy(logits, targets, ignore_index=PAD, reduction="sum"), (targets != PAD).sum()

@@ -230,6 +230,25 @@
     "wikipedia_simple": 0.05
    }
   },
+  "proxy": {
+   "tokens": 600000000,
+   "parts": 1,
+   "shares": {
+    "fineweb_edu": 0.325,
+    "dclm_edu": 0.1,
+    "cosmo_textbooks": 0.07,
+    "wikipedia": 0.03,
+    "cosmo_stories": 0.15,
+    "cosmo_v2_stories": 0.05,
+    "gutenberg_children": 0.07,
+    "gutenberg_fiction": 0.03,
+    "simplestories": 0.075,
+    "tinystories": 0.05,
+    "tinystories_instruct": 0.02,
+    "cosmo_story_requests": 0.015,
+    "simplestories_requests": 0.015
+   }
+  },
   "smoke": {
    "tokens": 40000000,
    "parts": 1,

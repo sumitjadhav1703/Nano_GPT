@@ -382,6 +382,9 @@ class PieceTests(unittest.TestCase):
         for name, source in mix["sources"].items():
             self.assertRegex(source["revision"], r"\A[0-9a-f]{40}\Z", name)
             self.assertNotRegex(source["dataset"].lower(), r"writingprompts|nemotron|claude|gemini|opus|sonnet")
+        proxy = mix["phases"]["proxy"]
+        self.assertEqual((proxy["tokens"], proxy["parts"], proxy["shares"]), (600_000_000, 1, shares))
+        self.assertNotIn("validation", proxy)   # the same 1000 held-out documents per source as phase 1
         # Each phase fits under the 20 GB output cap in its parts.
         for phase in mix["phases"].values():
             self.assertLess(phase["tokens"] * 2 / phase["parts"], 19e9)

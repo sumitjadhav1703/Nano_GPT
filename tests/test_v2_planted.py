@@ -68,7 +68,7 @@ class StepTests(unittest.TestCase):
         both = Recorder(model.weight, [1024.0, 2048.0, 1024.0])
         batches = [types.SimpleNamespace(device=types.SimpleNamespace(type="cuda"))]
 
-        def backward(model, _, scaler):
+        def backward(model, _, scaler, documents=False):
             scaler.scale((model.weight * torch.tensor([[3.0, 4.0]])).sum()).backward()
             return 0.0, 1
 

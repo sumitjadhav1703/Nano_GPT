@@ -21,7 +21,7 @@ import torch.distributed as dist
 from torch.nn.parallel import DistributedDataParallel
 
 from .generate import FORMAT, load_model
-from .model import Config, StoryGPT, summed_loss
+from .model import Config, StoryGPT, segments, summed_loss  # segments: re-exported for tests
 from .tokenizer import PAD
 
 ROW = 513
@@ -80,14 +80,60 @@ def train_names(manifest):
     return [f"train-{number}.bin" for number in numbers]
 
 
-def map_rows(path):
-    return np.memmap(path, dtype="<u2", mode="r").reshape(-1, ROW)
+def map_rows(path, row=ROW):
+    return np.memmap(path, dtype="<u2", mode="r").reshape(-1, row)
 
 
-def verify_data(folder, vocab_size):
+CORPUS_V3 = "storygpt-corpus-v3"
+
+
+def data_shape(manifest):
+    """(row length, vocabulary size, whether attention stops at document ends) of a data folder."""
+    if manifest.get("schema") == CORPUS_V3:
+        return manifest["row"], manifest["tokenizer"]["vocab_size"], True
+    return ROW, Config.vocab_size, False
+
+
+def tokenizer_sha256(manifest):
+    if manifest.get("schema") == CORPUS_V3:
+        return manifest["tokenizer"]["sha256"]
+    return manifest["files"]["tokenizer.json"]["sha256"]
+
+
+def _check_file(folder, name, sha256):
+    path = folder / name
+    if not path.is_file():
+        raise ValueError(f"Data file is missing: {name}")
+    with path.open("rb") as stream:
+        if hashlib.file_digest(stream, "sha256").hexdigest() != sha256:
+            raise ValueError(f"Data file does not match its SHA-256: {name}")
+    return path
+
+
+def verify_corpus(folder, manifest, vocab_size):
+    """Check a version 3 corpus folder: tokenizer, training shards and validation files."""
+    row = manifest["row"]
+    _check_file(folder, "tokenizer.json", manifest["tokenizer"]["sha256"])
+    if not manifest["shards"] or not manifest["validation"]:
+        raise ValueError("The manifest lists no training shards or no validation files")
+    for name, record in {**manifest["shards"], **manifest["validation"]}.items():
+        path = _check_file(folder, name, record["sha256"])
+        if path.stat().st_size != record["rows"] * row * 2:
+            raise ValueError(f"Data file does not hold {record['rows']} rows: {name}")
+        rows = map_rows(path, row)
+        for start in range(0, len(rows), 65536):
+            if rows[start:start + 65536].max() >= vocab_size:
+                raise ValueError(f"Data file has tokens outside the vocabulary: {name}")
+
+
+def verify_data(folder, vocab_size=None):
     """Check every file against the manifest. Return the manifest and its SHA-256."""
     payload = (folder / "manifest.json").read_bytes()
     manifest = json.loads(payload)
+    vocab_size = vocab_size or data_shape(manifest)[1]
+    if manifest.get("schema") == CORPUS_V3:
+        verify_corpus(folder, manifest, vocab_size)
+        return manifest, hashlib.sha256(payload).hexdigest()
     if manifest.get("schema") != "storygpt-data-v1":
         raise ValueError(f"Unsupported data schema: {manifest.get('schema')}")
     train_names(manifest)
@@ -118,6 +164,11 @@ def verify_data(folder, vocab_size):
 
 def open_data(folder, manifest):
     """Return the training passes in order, and the rows and text size of each validation source."""
+    if manifest.get("schema") == CORPUS_V3:
+        row = manifest["row"]
+        return ([map_rows(folder / name, row) for name in sorted(manifest["shards"])],
+                {name.removeprefix("val-").removesuffix(".bin"): (map_rows(folder / name, row), None)
+                 for name in sorted(manifest["validation"])})
     passes = [map_rows(folder / name) for name in train_names(manifest)]
     validation = {source: (map_rows(folder / f"val-{source}.bin"), manifest["files"][f"val-{source}.bin"]["text_bytes"])
                   for source in SOURCES}
@@ -163,7 +214,7 @@ def half_precision(device):
     return torch.autocast(device.type, dtype=torch.float16, enabled=device.type == "cuda")
 
 
-def backward(model, batches, scaler):
+def backward(model, batches, scaler, documents=False):
     """Leave the gradient of the mean loss over every target of every rank and micro-batch.
 
     Return that mean loss and the number of targets."""
@@ -176,21 +227,21 @@ def backward(model, batches, scaler):
     for number, rows in enumerate(batches, 1):
         with model.no_sync() if parallel and number < len(batches) else nullcontext():
             with half_precision(device):
-                loss, _ = summed_loss(model, rows)
+                loss, _ = summed_loss(model, rows, documents)
             # DDP averages over ranks, so multiply by their number to get a sum.
             scaler.scale(loss * (world_size() / targets)).backward()
         total = total + loss.detach()
     return combine([total.item()], device)[0] / targets, targets
 
 
-def training_step(model, optimizer, scaler, batches, rate):
+def training_step(model, optimizer, scaler, batches, rate, documents=False):
     """Update the weights once. Return the loss, target count, gradient norm and whether fp16 overflow skipped it."""
     if batches[0].device.type != "cuda":
         raise RuntimeError("Cloud CUDA is required for every optimizer step")
     for group in optimizer.param_groups:
         group["lr"] = rate
     optimizer.zero_grad(set_to_none=True)
-    loss, targets = backward(model, batches, scaler)
+    loss, targets = backward(model, batches, scaler, documents)
     scaler.unscale_(optimizer)
     norm = torch.nn.utils.clip_grad_norm_(model.parameters(), CLIP).item()
     scale = scaler.get_scale()
@@ -207,7 +258,7 @@ def check_health(skipped_in_a_row, scale):
 
 
 @torch.no_grad()
-def evaluate(model, sources, micro_rows, device):
+def evaluate(model, sources, micro_rows, device, documents=False):
     """Measure every validation row once, shared between the ranks."""
     model.eval()
     result = {}
@@ -218,15 +269,17 @@ def evaluate(model, sources, micro_rows, device):
                 continue
             part = rows[start:start + micro_rows]
             # Padding rows keep the shape fixed for torch.compile and add nothing to the loss.
-            batch = np.zeros((micro_rows, ROW), dtype=np.int64)
+            batch = np.zeros((micro_rows, rows.shape[1]), dtype=np.int64)
             batch[:len(part)] = part
             with half_precision(device):
-                loss, count = summed_loss(model, torch.from_numpy(batch).to(device))
+                loss, count = summed_loss(model, torch.from_numpy(batch).to(device), documents)
             total += torch.stack((loss, count))
         loss, count = combine(total.tolist(), device)
         if not math.isfinite(loss):
             raise RuntimeError(f"Training stopped: the {name} validation loss is not finite")
-        result[name] = {"nats_per_token": loss / count, "bits_per_byte": loss / text_bytes / math.log(2)}
+        result[name] = {"nats_per_token": loss / count}
+        if text_bytes:
+            result[name]["bits_per_byte"] = loss / text_bytes / math.log(2)
     model.train()
     result["mean_loss"] = sum(result[name]["nats_per_token"] for name in sources) / len(sources)
     return result
@@ -329,6 +382,8 @@ def parse_args(argv=None):
     parser.add_argument("--compile", action="store_true")
     for name in ("layers", "width", "heads", "hidden"):
         parser.add_argument(f"--{name}", type=int, default=getattr(Config, name))
+    parser.add_argument("--kv-heads", type=int, help="grouped-query attention; default: one per query head")
+    parser.add_argument("--rope-theta", type=float, default=Config.rope_theta)
     args = parser.parse_args(argv)
     if not torch.cuda.is_available():
         parser.error("Cloud CUDA is required for all optimizer steps")
@@ -382,8 +437,10 @@ def train(args, device):
     started = time.monotonic()
     terminated = []
     signal.signal(signal.SIGTERM, lambda *_: terminated.append(True))
-    config = Config(layers=args.layers, width=args.width, heads=args.heads, hidden=args.hidden)
-    manifest, data_sha256 = on_rank0(lambda: verify_data(args.data, config.vocab_size))
+    manifest, data_sha256 = on_rank0(lambda: verify_data(args.data))
+    row, vocab_size, documents = data_shape(manifest)
+    config = Config(vocab_size=vocab_size, context=row - 1, layers=args.layers, width=args.width, heads=args.heads,
+                    hidden=args.hidden, kv_heads=args.kv_heads, rope_theta=args.rope_theta)
     passes, validation = open_data(args.data, manifest)
     sizes = [len(rows) for rows in passes]
     select_rows(0, args.batch_rows, rank(), world_size(), sizes)  # fail on a too small corpus before writing files
@@ -400,7 +457,7 @@ def train(args, device):
     torch.manual_seed(args.seed)
     model = StoryGPT(config).to(device)
     if args.init and not args.resume:
-        model.load_state_dict(init_weights(args, config, manifest["files"]["tokenizer.json"]["sha256"]))
+        model.load_state_dict(init_weights(args, config, tokenizer_sha256(manifest)))
     optimizer = torch.optim.AdamW(parameter_groups(model), lr=args.peak_lr, betas=BETAS, eps=EPS, fused=True)
     scaler = torch.amp.GradScaler(device.type)
     progress = {"step": 0, "tokens": 0, "best_loss": math.inf, "history": [], "skipped_steps": 0,
@@ -431,13 +488,13 @@ def train(args, device):
     def export(path, losses):
         save_with_hash(path, {"format": FORMAT, "config": asdict(config), "step": progress["step"],
                               "tokens": progress["tokens"], "validation": losses,
-                              "tokenizer_sha256": manifest["files"]["tokenizer.json"]["sha256"],
+                              "tokenizer_sha256": tokenizer_sha256(manifest),
                               "weights": {name: value.half().cpu() for name, value in model.state_dict().items()}})
 
     def measure():
         began = time.monotonic()
         losses = {"step": progress["step"], "tokens": progress["tokens"],
-                  **evaluate(model, validation, args.micro_rows, device)}
+                  **evaluate(model, validation, args.micro_rows, device, documents)}
         seconds["validation"] += time.monotonic() - began
         return losses
 
@@ -457,7 +514,8 @@ def train(args, device):
         rate = lr_at(progress["step"], args.total_steps, args.warmup_steps, args.peak_lr, args.final_lr)
         places = select_rows(progress["step"], args.batch_rows, rank(), world_size(), sizes)
         rows = torch.from_numpy(np.stack([passes[file][row] for file, row in places]).astype(np.int64)).to(device)
-        loss, targets, norm, skipped = training_step(trained, optimizer, scaler, rows.split(args.micro_rows), rate)
+        loss, targets, norm, skipped = training_step(trained, optimizer, scaler, rows.split(args.micro_rows), rate,
+                                                     documents)
         step = progress["step"] = progress["step"] + 1
         progress["tokens"] += targets
         progress["skipped_steps"] += skipped
