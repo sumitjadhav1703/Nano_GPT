@@ -254,7 +254,7 @@ Estimates, 6 × parameters × tokens, at 35–40% MFU:
 
 ### 24 December 2026: TPU speed test on a free Colab v5e-1 (gate G1)
 
-The free Colab TPU was granted on the second try, after about 20 minutes. The job `cloud/tpu_bench.py` ran for 622 seconds, and the receipt hashes of every output file match. MaxText 0.2.7 installed in 26 seconds. Its optional extra dependencies failed to install (the virtual environment had no pip), but training did not need them. The data was synthetic and the batch 16 rows of 2048 tokens per chip. The median is over steps 3 to 29.
+The free Colab TPU was granted on the second try, after about 20 minutes. The job `cloud/tpu_bench.py` ran for 622 seconds. The receipt hashes match for every output file except `logs/drill-killed.log`, which most likely grew after the receipt was written, because the orphaned child described below still held it open. MaxText 0.2.7 installed in 26 seconds. Its optional extra dependencies failed to install (the virtual environment had no pip), but training did not need them. The data was synthetic and the batch 16 rows of 2048 tokens per chip. The median is over steps 3 to 29.
 
 | Size | TFLOP/s per chip | MFU (peak 197) | Tokens/s per chip |
 |---|---:|---:|---:|
