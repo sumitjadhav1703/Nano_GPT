@@ -234,3 +234,20 @@ Each step is TDD first, with a separate planted-bug check on new code. Each job 
 - Sumit approved this plan. His choices: 500M first, then 1B; Kaggle only; no free API accounts; no Google TPU Research Cloud.
 - Two research reports were written and checked against the earlier notes. They disagree by about 4× on TPU hours, because nobody has published the MFU of a small model on the v5e. Step 3 measures it.
 - The old TPU teacher job `storygpt-v2-teacher-tpu` was cancelled while still queued on 21 December, so no TPU job of ours has run yet.
+
+### 24 December 2026: Colab checked as a second TPU source
+
+The Kaggle TPU bench job waited in the queue for hours; Sumit reports TPU queues of 1–3 days. So free Colab was checked.
+
+- **What the free account offers.** The runtime dialog lists CPU, a T4 GPU and a **v5e-1 TPU**: one chip, 197 TFLOPS bf16, 16 GB. The v6e-1, L4, A100, H100 and G4 are greyed out. Free limits are not published; sessions last at most 12 hours, and heavy users are paused for a day or more ([Colab FAQ](https://research.google.com/colaboratory/faq.html), [v5e-1 replaced v2-8](https://github.com/googlecolab/colabtools/issues/5566)).
+- **The official Colab CLI** ([README](https://github.com/googlecolab/google-colab-cli)) runs scripts on Colab runtimes from a Mac terminal: `colab new --tpu v5e1`, `colab exec -f FILE`, `colab upload`, `colab download`, `colab drivemount`, `colab stop`. Sign-in is OAuth in the user's own browser. The README does not say whether free users get a TPU this way, or what happens when the laptop sleeps.
+
+Estimates, 6 × parameters × tokens, at 35–40% MFU:
+
+| Run | Kaggle v5e-8 | Colab v5e-1 |
+|---|---:|---:|
+| 125M proxy × 2B tokens | under 1 h | 5–6 h |
+| 500M × 20B (main run) | 26–30 h | 210–240 h |
+| 1B | fits (128 GB) | does not fit (16 GB) |
+
+**Decision (proposed):** Colab's one chip is an eighth of Kaggle's eight, so the 500M main run stays on Kaggle. Colab takes the work that is blocked by the queue now: the MaxText install, the speed test on one chip, the kill-and-resume drill and the short proxy runs. The queue costs less than it seems for the main run: the 20-hour weekly quota allows only about two 9-hour sessions a week anyway, so a wait of 1–3 days before each session loses little.
