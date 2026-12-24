@@ -174,6 +174,9 @@ class ConfigTests(unittest.TestCase):
             "param_scan_axis": 1,
         })
 
+    def test_without_kv_heads_every_query_head_has_its_own(self):
+        self.assertEqual(maxtext_config(Config())["base_num_kv_heads"], Config().heads)
+
     def test_maxtext_config_refuses_a_fractional_rope_theta(self):
         with self.assertRaisesRegex(ValueError, "rope"):
             maxtext_config(Config(rope_theta=10000.5))
