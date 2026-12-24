@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import signal
 import subprocess
 import time
 
@@ -60,21 +61,34 @@ log("MAXTEXT", json.dumps(result["machine"])[:3000])
 save()
 
 
+def stop_group(process):
+    """Kill MaxText and every child: a forked child keeps the TPU open, and the next run then cannot start."""
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    process.wait()
+    for _ in range(60):
+        try:
+            os.killpg(process.pid, 0)
+        except ProcessLookupError:
+            return
+        time.sleep(2)
+    log("STILL_RUNNING", process.pid)
+
+
 def train(label, arguments, timeout, stop_after=None):
     """Run MaxText once; with stop_after, kill it once that step is logged. Returns the log text."""
     path = logs / f"{label}.log"
     with path.open("w") as stream:
         process = subprocess.Popen([python, "-m", module, str(base), *arguments], env=environment,
-                                   stdout=stream, stderr=subprocess.STDOUT)
+                                   stdout=stream, stderr=subprocess.STDOUT, start_new_session=True)
         end = min(time.monotonic() + timeout, deadline)
         while process.poll() is None and time.monotonic() < end:
             time.sleep(5)
             if stop_after is not None and any(step["step"] >= stop_after for step in read_steps(path.read_text())):
-                process.kill()
                 break
-        if process.poll() is None:
-            process.kill()
-        process.wait()
+        stop_group(process)
     text = path.read_text()
     log("RUN", label, process.returncode, json.dumps(summary(read_steps(text), skip=3, peak=PEAK)))
     return text, process.returncode

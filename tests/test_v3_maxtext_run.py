@@ -39,6 +39,12 @@ class OverridesTest(unittest.TestCase):
         self.assertEqual(plain["enable_checkpointing"], "false")
         self.assertEqual((saved["enable_checkpointing"], saved["checkpoint_period"]), ("true", "2"))
 
+    def test_goodput_reporting_to_google_cloud_is_off(self):
+        # Off a Google Cloud VM it only logs metadata errors.
+        values = dict(item.split("=", 1) for item in overrides(SHAPES["125m"], run="a", out="/o", steps=5, batch=8))
+        for name in ("enable_goodput_recording", "monitor_goodput", "enable_gcp_goodput_metrics"):
+            self.assertEqual(values[name], "false", name)
+
 
 class ReadStepsTest(unittest.TestCase):
     def test_reads_every_completed_step(self):

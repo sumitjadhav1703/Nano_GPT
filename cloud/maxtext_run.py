@@ -25,7 +25,8 @@ def overrides(shape, run, out, steps, batch, checkpoint_every=0, extra=()):
         "normalize_embedding_logits": "false", "scan_layers": "true", "param_scan_axis": 1,
         "run_name": run, "base_output_directory": out, "dataset_type": "synthetic", "steps": steps,
         "per_device_batch_size": batch, "enable_checkpointing": "true" if checkpoint_every else "false",
-        "log_period": 1,
+        "log_period": 1, "enable_goodput_recording": "false", "monitor_goodput": "false",
+        "enable_gcp_goodput_metrics": "false",
     }
     if checkpoint_every:
         values["checkpoint_period"] = checkpoint_every

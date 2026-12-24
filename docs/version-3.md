@@ -251,3 +251,20 @@ Estimates, 6 × parameters × tokens, at 35–40% MFU:
 | 1B | fits (128 GB) | does not fit (16 GB) |
 
 **Decision (proposed):** Colab's one chip is an eighth of Kaggle's eight, so the 500M main run stays on Kaggle. Colab takes the work that is blocked by the queue now: the MaxText install, the speed test on one chip, the kill-and-resume drill and the short proxy runs. The queue costs less than it seems for the main run: the 20-hour weekly quota allows only about two 9-hour sessions a week anyway, so a wait of 1–3 days before each session loses little.
+
+### 24 December 2026: TPU speed test on a free Colab v5e-1 (gate G1)
+
+The free Colab TPU was granted on the second try, after about 20 minutes. The job `cloud/tpu_bench.py` ran for 622 seconds, and the receipt hashes of every output file match. MaxText 0.2.7 installed in 26 seconds. Its optional extra dependencies failed to install (the virtual environment had no pip), but training did not need them. The data was synthetic and the batch 16 rows of 2048 tokens per chip. The median is over steps 3 to 29.
+
+| Size | TFLOP/s per chip | MFU (peak 197) | Tokens/s per chip |
+|---|---:|---:|---:|
+| 125M | 80.5 | 41% | 88,854 |
+| 500M | 91.4 | 46% | 24,949 |
+
+**Gate G1: passed.** 46% at 500M is above the 30% line, so the plan stands as written. On the Kaggle v5e-8 that is an estimated 22 hours for 500M × 20B tokens, if the eight chips scale as one. That is not yet measured.
+
+Three problems were found:
+
+- **The kill-and-resume drill failed.** Checkpoints were saved at steps 0 and 20 (17.7 GB in all, with the unfinished one of step 40). The resumed run could not open the TPU: "Device or resource busy". The bench killed only the MaxText parent; a forked child kept the TPU open. The fix kills the whole process group and waits for it to end, checked locally with a forked child. The drill must pass before the main run.
+- **Goodput reporting.** MaxText tried to reach the Google Cloud metadata server and logged errors. The three goodput settings are now off.
+- **The starting loss is far too high: 318 at step 0, against about 10.4 for a uniform guess over 32,768 tokens.** The likely cause is tied embeddings. MaxText starts the embedding at a standard deviation near 1, and with `normalize_embedding_logits` off, each logit is a sum over 1,280 widths. This must be fixed before the TPU proxies, for example by turning that setting on and adding the same logit scale to `StoryGPT`, or by a smaller embedding start. It does not touch the speed figures.
