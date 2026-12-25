@@ -298,3 +298,13 @@ Every source reached its budget in its first epoch. The proxy validation set has
 **Document check.** One random validation document per source was decoded and read; each matched its source. One problem: Gutenberg sections leave short tails. 4.4% of children's book documents and 6.3% of fiction documents are under 32 tokens, and front matter such as illustration captions gets through. Fix this before the full build.
 
 **The 318 starting loss.** MaxText starts the token embedding at N(0, 1) (`models/models.py`). With tied embeddings, each token's own row then dominates its logits, so the untrained model predicts its input token. Dividing the logits by the square root of the width does not remove this: in a test it still began at twice the loss of a uniform guess. The 500M model now has its own output head, MaxText's default (`logits_via_embedding=false`), started at about 1/√width. That adds 41.9M parameters (579.4M in all) and no compute per token. A test shows the untied model starting within 1 nat of a uniform guess. `Config.tied` stays true by default, so the version 2 checkpoints still load.
+
+### 26 December 2026: resume drill passed (Colab v5e-1)
+
+The drill-only job (`artifacts/storygpt-v2/colab-drill-1/`) got a free Colab TPU on the first try and ran for 637 seconds; every receipt hash matches. It used the untied 500M model with all three fixes.
+
+- **Starting loss: 10.909 at step 0**, against ln 32,768 + 0.5 ≈ 10.9 for random logits of spread 1. It fell to 8.55 by step 11 on synthetic data. The 318 problem is gone.
+- **Speed: 92.8 TFLOP/s per chip, 47% MFU, 25,331 tokens/s per chip**, the same as the tied head's 46%.
+- **Kill and resume: passed.** The run was killed at step 45 and resumed from the checkpoint of step 20. It then finished at step 59. The resumed losses at steps 21, 22 and 23 (4.780, 4.498, 4.224) equal those of the first run at the same steps. The checkpoint of step 40 was most likely still being written when the run was killed. Checkpoints take 18.75 GB for four of them, about 4.7 GB each.
+
+Before the main run, a drill on the Kaggle v5e-8 itself is still needed, because the distributed-setup fix has only run on Colab.
