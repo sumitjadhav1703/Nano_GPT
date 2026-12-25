@@ -268,3 +268,33 @@ Three problems were found:
 - **The kill-and-resume drill failed.** Checkpoints were saved at steps 0 and 20 (17.7 GB in all, with the unfinished one of step 40). The resumed run could not open the TPU: "Device or resource busy". The bench killed only the MaxText parent; a forked child kept the TPU open. The fix kills the whole process group and waits for it to end, checked locally with a forked child. The drill must pass before the main run.
 - **Goodput reporting.** MaxText tried to reach the Google Cloud metadata server and logged errors. The three goodput settings are now off.
 - **The starting loss is far too high: 318 at step 0, against about 10.4 for a uniform guess over 32,768 tokens.** The likely cause is tied embeddings. MaxText starts the embedding at a standard deviation near 1, and with `normalize_embedding_logits` off, each logit is a sum over 1,280 widths. This must be fixed before the TPU proxies, for example by turning that setting on and adding the same logit scale to `StoryGPT`, or by a smaller embedding start. It does not touch the speed figures.
+
+### 26 December 2026: Kaggle v5e-8 speed test, corpus builds and three fixes
+
+**Kaggle TPU v5e-8 speed test** (`storygpt-v3-tpu-bench`, 673 seconds; all 8 receipt hashes match). The machine has 224 CPUs, 377 GB of memory and 8 chips. Synthetic data, 30 steps, median over steps 3 to 29:
+
+| Size | Batch per chip | TFLOP/s per chip | MFU | Tokens/s, all 8 chips |
+|---|---:|---:|---:|---:|
+| 125M | 32 | 59.6 | 30% | 526,587 |
+| 500M | 32 | 78.6 | 40% | 171,638 |
+| 1B | 32 | out of memory (16.0 of 15.75 GB) | | |
+| 1B | 16 | 88.7 | 45% | 106,839 |
+
+At the measured 500M speed, 20B tokens take about 32 hours of TPU time. That is above the 26-hour figure in the plan and fits in about two weeks of quota. These runs used the old tied head; the untied head below adds the same compute per token, so the speed should hold. That is not yet measured.
+
+**The drill failed again, for a second reason.** With checkpoints on, MaxText sets up JAX's distributed system and asks the Google Cloud metadata server for the TPU layout. Kaggle has no such server. Colab does, which is why the Colab drill got further. MaxText now runs with `skip_jax_distributed_system=true`, which suits one host. A drill-only rerun on Colab (`artifacts/storygpt-v2/colab-drill-1/`) carries all three fixes.
+
+**Corpus builds.** Both CPU jobs wrote complete folders. Every file matches the manifest's SHA-256, checked after download.
+
+| Phase | Tokens | Documents | Rows of 2049 | Padding | Build time |
+|---|---:|---:|---:|---:|---:|
+| smoke | 40.0M | 83,173 | 19,626 | 0.5% | 12 minutes |
+| proxy | 600.0M | 1,002,521 | 295,301 | 0.8% | 47 minutes |
+
+Every source reached its budget in its first epoch. The proxy validation set has 1,000 documents per source, 5,267 rows in all.
+
+**But both sessions then hung until Kaggle stopped them at 12 hours**, so no receipt was written and Kaggle will not mount the output as a source. The build had finished; a thread left by the streaming library kept Python from exiting. A test reproduced the hang with a leftover thread. The command now exits as soon as the folder is written. The proxy build was rerun as `storygpt-v3-corpus-proxy-2`. A second version of `storygpt-v3-corpus-proxy-1` was pushed by mistake with the old code and will hang the same way; its output is not used.
+
+**Document check.** One random validation document per source was decoded and read; each matched its source. One problem: Gutenberg sections leave short tails. 4.4% of children's book documents and 6.3% of fiction documents are under 32 tokens, and front matter such as illustration captions gets through. Fix this before the full build.
+
+**The 318 starting loss.** MaxText starts the token embedding at N(0, 1) (`models/models.py`). With tied embeddings, each token's own row then dominates its logits, so the untrained model predicts its input token. Dividing the logits by the square root of the width does not remove this: in a test it still began at twice the loss of a uniform guess. The 500M model now has its own output head, MaxText's default (`logits_via_embedding=false`), started at about 1/√width. That adds 41.9M parameters (579.4M in all) and no compute per token. A test shows the untied model starting within 1 nat of a uniform guess. `Config.tied` stays true by default, so the version 2 checkpoints still load.
