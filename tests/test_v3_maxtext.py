@@ -6,6 +6,8 @@ checkpoint_conversion/utils/param_mapping.py, read on 24 December 2026). It read
 with the layer axis at `param_scan_axis` 1, and restarts positions at each packed document, as MaxText's packing does.
 """
 
+from dataclasses import replace
+import math
 from pathlib import Path
 import sys
 import unittest
@@ -49,8 +51,10 @@ def random_params(config, seed=0):
         "mlp": {"wi_0": {"kernel": weight(d, L, f)}, "wi_1": {"kernel": weight(d, L, f)},
                 "wo": {"kernel": weight(f, L, d)}},
     }
-    return {"params": {"token_embedder": {"embedding": weight(config.vocab_size, d)},
-                       "decoder": {"decoder_norm": {"scale": gain(d)}, "layers": layers}}}
+    decoder = {"decoder_norm": {"scale": gain(d)}, "layers": layers}
+    if not config.tied:
+        decoder["logits_dense"] = {"kernel": weight(d, config.vocab_size)}
+    return {"params": {"token_embedder": {"embedding": weight(config.vocab_size, d)}, "decoder": decoder}}
 
 
 def maxtext_forward(params, config, tokens, segments):
@@ -95,8 +99,9 @@ def maxtext_forward(params, config, tokens, segments):
         mlp = layer["mlp"]
         y = jax.nn.silu(y @ mlp["wi_0"]["kernel"]) * (y @ mlp["wi_1"]["kernel"])
         x = x + y @ mlp["wo"]["kernel"]
-    # logits_via_embedding without normalize_embedding_logits
-    return norm(x, params["decoder"]["decoder_norm"]["scale"]) @ params["token_embedder"]["embedding"].T
+    x = norm(x, params["decoder"]["decoder_norm"]["scale"])
+    # Tied: logits_via_embedding without normalize_embedding_logits. Untied: the logits_dense head.
+    return x @ params["token_embedder"]["embedding"].T if config.tied else x @ params["decoder"]["logits_dense"]["kernel"]
 
 
 class ConversionTests(unittest.TestCase):
@@ -106,14 +111,33 @@ class ConversionTests(unittest.TestCase):
         self.segments = torch.tensor([[1] * 9 + [2] * 15, [1] * 3 + [2] * 3 + [3] * 18])
 
     def test_converted_weights_give_the_maxtext_logits(self):
-        params = random_params(TINY)
-        model = StoryGPT(TINY)
-        model.load_state_dict(to_state_dict(params, TINY))
-        for segments in (self.segments, torch.ones_like(self.tokens)):
-            expected = maxtext_forward(params, TINY, jnp.asarray(self.tokens.numpy()), jnp.asarray(segments.numpy()))
-            with self.subTest(segments=segments[:, -1].tolist()), torch.no_grad():
-                torch.testing.assert_close(model(self.tokens, segments=segments),
-                                           torch.from_numpy(np.array(expected)), atol=1e-4, rtol=1e-4)
+        for config in (TINY, replace(TINY, tied=False)):
+            params = random_params(config)
+            model = StoryGPT(config)
+            model.load_state_dict(to_state_dict(params, config))
+            for segments in (self.segments, torch.ones_like(self.tokens)):
+                expected = maxtext_forward(params, config, jnp.asarray(self.tokens.numpy()),
+                                           jnp.asarray(segments.numpy()))
+                with self.subTest(tied=config.tied, segments=segments[:, -1].tolist()), torch.no_grad():
+                    torch.testing.assert_close(model(self.tokens, segments=segments),
+                                               torch.from_numpy(np.array(expected)), atol=1e-4, rtol=1e-4)
+
+    def test_an_untied_head_starts_near_a_uniform_guess(self):
+        # MaxText starts the embedding at N(0, 1) and its dense head at about 1 / sqrt(width) (models/models.py,
+        # layers/initializers.py). Tied, each token's own row dominates its logits: the Colab test began at 318.
+        config = replace(TINY, vocab_size=512, width=256, heads=4, hidden=512)
+        losses = {}
+        for tied in (True, False):
+            torch.manual_seed(0)
+            model = StoryGPT(replace(config, tied=tied))
+            with torch.no_grad():
+                model.embed_tokens.weight.normal_(0, 1)
+                if not tied:
+                    model.lm_head.weight.normal_(0, 256 ** -0.5)
+                tokens = self.tokens % 512
+                losses[tied] = torch.nn.functional.cross_entropy(model(tokens)[0, :-1], tokens[0, 1:])
+        self.assertLess(abs(losses[False].item() - math.log(512)), 1.0)
+        self.assertGreater(losses[True].item(), 3 * math.log(512))
 
     def test_bfloat16_weights_convert_to_float32(self):
         params = jax.tree.map(lambda w: jnp.asarray(w, jnp.bfloat16), random_params(TINY))
@@ -146,11 +170,11 @@ class ConversionTests(unittest.TestCase):
 class ConfigTests(unittest.TestCase):
     def test_the_500m_shape_is_the_planned_one(self):
         self.assertEqual(V3_500M, Config(vocab_size=32768, context=2048, width=1280, layers=28, heads=10, kv_heads=2,
-                                         hidden=3584, rope_theta=100000.0, norm_eps=1e-6))
+                                         hidden=3584, rope_theta=100000.0, norm_eps=1e-6, tied=False))
         self.assertEqual(V3_500M.head_dim, 128)
         with torch.device("meta"):
             model = StoryGPT(V3_500M)
-        self.assertEqual(sum(p.numel() for p in model.parameters()), 537_475_328)
+        self.assertEqual(sum(p.numel() for p in model.parameters()), 537_475_328 + 32768 * 1280)
 
     def test_maxtext_config_describes_our_model(self):
         self.assertEqual(maxtext_config(V3_500M), {
@@ -168,7 +192,7 @@ class ConfigTests(unittest.TestCase):
             "rope_max_timescale": 100000,
             "normalization_layer_epsilon": 1e-6,
             "use_qk_norm": True,
-            "logits_via_embedding": True,
+            "logits_via_embedding": False,
             "normalize_embedding_logits": False,
             "scan_layers": True,
             "param_scan_axis": 1,

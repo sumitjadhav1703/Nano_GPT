@@ -23,7 +23,7 @@ class OverridesTest(unittest.TestCase):
                           args["base_num_kv_heads"], args["head_dim"], args["base_mlp_dim"]),
                          ("28", "1280", "10", "2", "128", "3584"))
         self.assertEqual((args["vocab_size"], args["max_target_length"], args["decoder_block"]), ("32768", "2048", "qwen3"))
-        self.assertEqual((args["use_qk_norm"], args["logits_via_embedding"], args["dataset_type"]), ("true", "true", "synthetic"))
+        self.assertEqual((args["use_qk_norm"], args["logits_via_embedding"], args["dataset_type"]), ("true", "false", "synthetic"))
         self.assertEqual((args["steps"], args["per_device_batch_size"], args["run_name"]), ("40", "16", "b"))
 
     def test_model_settings_are_the_ones_the_converter_reads(self):
@@ -44,6 +44,12 @@ class OverridesTest(unittest.TestCase):
         values = dict(item.split("=", 1) for item in overrides(SHAPES["125m"], run="a", out="/o", steps=5, batch=8))
         for name in ("enable_goodput_recording", "monitor_goodput", "enable_gcp_goodput_metrics"):
             self.assertEqual(values[name], "false", name)
+
+    def test_one_host_runs_without_the_google_cloud_distributed_setup(self):
+        # With checkpoints on, MaxText asked the Google Cloud metadata server for the TPU layout; Kaggle has none.
+        values = dict(item.split("=", 1) for item in overrides(SHAPES["500m"], run="a", out="/o", steps=5, batch=8,
+                                                               checkpoint_every=2))
+        self.assertEqual(values["skip_jax_distributed_system"], "true")
 
 
 class ReadStepsTest(unittest.TestCase):

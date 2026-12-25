@@ -6,6 +6,7 @@ import hashlib
 import json
 from pathlib import Path
 import random
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -475,6 +476,32 @@ class WideTokenizerTests(unittest.TestCase):
             self.assertEqual(loaded.decode(ids), line)
             self.assertTrue(all(3 < token < 32768 for token in ids))
         self.assertLess(len(loaded.encode(sample[1])), len(sample[1]) / 3)
+
+
+
+class ExitTests(unittest.TestCase):
+    def test_the_command_exits_even_if_a_library_thread_is_left_running(self):
+        # On Kaggle both builds wrote their folders and then hung for 11 hours: a streaming thread kept Python alive.
+        script = """
+import sys, threading, time
+from pathlib import Path
+import storygpt.corpus as corpus
+def build(mix, phase, out, **_):
+    Path(out).mkdir(parents=True)
+    threading.Thread(target=time.sleep, args=(600,)).start()
+corpus.build, corpus.load_mix = build, lambda path: {}
+sys.argv = ["corpus", "--mix", "m", "--phase", "p", "--embargo", sys.argv[1], sys.argv[2], "--out", sys.argv[3]]
+corpus.main()
+"""
+        with tempfile.TemporaryDirectory() as folder:
+            embargo = Path(folder) / "embargo.json"
+            embargo.write_text("{}")
+            digest = hashlib.sha256(b"{}").hexdigest()
+            result = subprocess.run([sys.executable, "-c", script, str(embargo), digest, str(Path(folder) / "out")],
+                                    cwd=ROOT, capture_output=True, text=True, timeout=60)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("Wrote", result.stdout)
+            self.assertTrue((Path(folder) / "out").is_dir())
 
 
 if __name__ == "__main__":

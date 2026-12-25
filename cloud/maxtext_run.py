@@ -21,12 +21,12 @@ def overrides(shape, run, out, steps, batch, checkpoint_every=0, extra=()):
         "base_num_kv_heads": shape["kv_heads"], "head_dim": shape["width"] // shape["heads"],
         "base_mlp_dim": shape["hidden"], "base_num_decoder_layers": shape["layers"], "vocab_size": 32768,
         "max_target_length": 2048, "rope_min_timescale": 1, "rope_max_timescale": 100000,
-        "normalization_layer_epsilon": 1e-06, "use_qk_norm": "true", "logits_via_embedding": "true",
+        "normalization_layer_epsilon": 1e-06, "use_qk_norm": "true", "logits_via_embedding": "false",
         "normalize_embedding_logits": "false", "scan_layers": "true", "param_scan_axis": 1,
         "run_name": run, "base_output_directory": out, "dataset_type": "synthetic", "steps": steps,
         "per_device_batch_size": batch, "enable_checkpointing": "true" if checkpoint_every else "false",
         "log_period": 1, "enable_goodput_recording": "false", "monitor_goodput": "false",
-        "enable_gcp_goodput_metrics": "false",
+        "enable_gcp_goodput_metrics": "false", "skip_jax_distributed_system": "true",
     }
     if checkpoint_every:
         values["checkpoint_period"] = checkpoint_every

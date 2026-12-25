@@ -12,7 +12,8 @@ from .model import Config
 
 # The version 3 main model: deep and thin, with grouped-query attention and a 32k vocabulary.
 V3_500M = Config(vocab_size=32768, context=2048, width=1280, layers=28, heads=10, kv_heads=2, hidden=3584,
-                 rope_theta=100000.0, norm_eps=1e-6)
+                 rope_theta=100000.0, norm_eps=1e-6,
+                 tied=False)  # tied, MaxText's N(0, 1) embedding start made the first loss 318
 
 
 def maxtext_config(config):
@@ -34,7 +35,7 @@ def maxtext_config(config):
         "rope_max_timescale": int(config.rope_theta),
         "normalization_layer_epsilon": config.norm_eps,
         "use_qk_norm": True,
-        "logits_via_embedding": True,  # tied embeddings
+        "logits_via_embedding": config.tied,
         "normalize_embedding_logits": False,
         # to_state_dict reads this layout: every layer weight stacked along axis 1.
         "scan_layers": True,
@@ -50,7 +51,8 @@ def _shapes(config):
               "self_attention/value/kernel": (d, L, k, h), "self_attention/out/kernel": (n, L, h, d),
               "self_attention/query_norm/scale": (h, L), "self_attention/key_norm/scale": (h, L),
               "mlp/wi_0/kernel": (d, L, f), "mlp/wi_1/kernel": (d, L, f), "mlp/wo/kernel": (f, L, d)}
-    return {"token_embedder/embedding": (config.vocab_size, d), "decoder/decoder_norm/scale": (d,),
+    head = {} if config.tied else {"decoder/logits_dense/kernel": (d, config.vocab_size)}
+    return {"token_embedder/embedding": (config.vocab_size, d), "decoder/decoder_norm/scale": (d,), **head,
             **{f"decoder/layers/{name}": shape for name, shape in layers.items()}}
 
 
@@ -77,6 +79,8 @@ def to_state_dict(params, config):
         return w[f"decoder/layers/{name}"].take(i, axis=1)
 
     state = {"embed_tokens.weight": w["token_embedder/embedding"], "norm.weight": w["decoder/decoder_norm/scale"]}
+    if not config.tied:
+        state["lm_head.weight"] = w["decoder/logits_dense/kernel"].T
     for i in range(config.layers):
         ours = f"layers.{i}."
         state[ours + "input_layernorm.weight"] = layer("pre_self_attention_layer_norm/scale", i)

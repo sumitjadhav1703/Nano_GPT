@@ -21,6 +21,7 @@ class Config:
     rope_theta: float = 10000.0
     norm_eps: float = 1e-6
     kv_heads: int | None = None  # grouped-query attention; None means one key and value head per query head
+    tied: bool = True  # False gives a separate output head, MaxText's default logits_dense
 
     def __post_init__(self):
         if self.width % self.heads:
@@ -118,6 +119,8 @@ class StoryGPT(nn.Module):
         self.embed_tokens = nn.Embedding(config.vocab_size, config.width)
         self.layers = nn.ModuleList(Block(config) for _ in range(config.layers))
         self.norm = RMSNorm(config.width, config.norm_eps)
+        if not config.tied:
+            self.lm_head = nn.Linear(config.width, config.vocab_size, bias=False)
         frequencies = config.rope_theta ** (-torch.arange(0, config.head_dim, 2).float() / config.head_dim)
         angles = torch.outer(torch.arange(config.context).float(), frequencies).repeat(1, 2)
         self.register_buffer("cos", angles.cos(), persistent=False)
@@ -147,7 +150,7 @@ class StoryGPT(nn.Module):
         cos, sin = self.cos[start:stop], self.sin[start:stop]
         for index, layer in enumerate(self.layers):
             x = layer(x, cos, sin, cache, index, mask)
-        return F.linear(self.norm(x), self.embed_tokens.weight)
+        return F.linear(self.norm(x), (self.embed_tokens if self.config.tied else self.lm_head).weight)
 
 
 def segments(rows):

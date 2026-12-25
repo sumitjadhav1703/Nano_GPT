@@ -21,6 +21,7 @@ from pathlib import Path
 import re
 import shutil
 import string
+import sys
 from tempfile import TemporaryDirectory
 
 import numpy as np
@@ -648,6 +649,9 @@ def main():
               shard_bytes=args.shard_bytes, dedup_slots=args.dedup_slots, allow_short=args.allow_short)
         staged.rename(args.out)
     print(f"Wrote {args.out}", flush=True)
+    # Streaming datasets can leave threads running that keep Python from exiting; on Kaggle that cost 11 hours.
+    sys.stderr.flush()
+    os._exit(0)
 
 
 if __name__ == "__main__":
