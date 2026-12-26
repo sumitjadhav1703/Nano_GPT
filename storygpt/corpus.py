@@ -32,6 +32,7 @@ from .requests import plain_text
 from .tokenizer import END, REQUEST, STORY, StoryTokenizer, train_tokenizer
 
 SCHEMA = "storygpt-corpus-v3"
+SECTION_WORDS = 1200  # about 1,650 tokens, so a section fits in one 2,049-token row
 MIX_SCHEMA = "storygpt-mix-v1"
 FORMAT = ("Rows of `row` little-endian uint16 tokens. A document is [REQUEST, *request, STORY, *text, END] for a "
           "request, [STORY, *text, END] for a story source and [*text, END] for other text. PAD (0) fills the end "
@@ -345,7 +346,7 @@ def _texts(source, request, raw):
         parts = [text] if text else []
     else:
         text, reason = clean_text(raw, source.get("unwrap", False))
-        parts = sections(text, source.get("max_words", 1500)) if text else []
+        parts = sections(text, source.get("max_words", SECTION_WORDS)) if text else []
     if reason:
         return False, [reason]
     request = request and plain_text(request)

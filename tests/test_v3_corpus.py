@@ -363,6 +363,16 @@ class PieceTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     load_mix(write(folder, "mix.json", bad))
 
+    def test_sections_fit_in_one_row(self):
+        # 1,500-word sections ran past the 2,049-token row: 18% of children's book sections and 41% of fiction
+        # spilled, and their ends trained without context. Gutenberg averages 1.38 tokens per word; allow 1.6.
+        from storygpt.corpus import SECTION_WORDS
+        mix = load_mix(ROOT / "cloud/corpus-v3-mix.json")
+        self.assertLessEqual(SECTION_WORDS * 1.6 + 2, mix["row"])
+        for name, source in mix["sources"].items():
+            if "max_words" in source and source.get("filter") != "story":
+                self.assertLessEqual(source["max_words"] * 1.6 + 2, mix["row"], name)
+
     def test_the_v3_mix_matches_the_plan(self):
         mix = load_mix(ROOT / "cloud/corpus-v3-mix.json")
         groups = {"general": {"fineweb_edu", "dclm_edu", "cosmo_textbooks", "wikipedia"},

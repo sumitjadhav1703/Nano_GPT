@@ -295,7 +295,7 @@ Every source reached its budget in its first epoch. The proxy validation set has
 
 **But both sessions then hung until Kaggle stopped them at 12 hours**, so no receipt was written and Kaggle will not mount the output as a source. The build had finished; a thread left by the streaming library kept Python from exiting. A test reproduced the hang with a leftover thread. The command now exits as soon as the folder is written. The proxy build was rerun as `storygpt-v3-corpus-proxy-2`. A second version of `storygpt-v3-corpus-proxy-1` was pushed by mistake with the old code and will hang the same way; its output is not used.
 
-**Document check.** One random validation document per source was decoded and read; each matched its source. One problem: Gutenberg sections leave short tails. 4.4% of children's book documents and 6.3% of fiction documents are under 32 tokens, and front matter such as illustration captions gets through. Fix this before the full build.
+**Document check.** One random validation document per source was decoded and read; each matched its source. Front matter such as illustration captions gets through in Gutenberg fiction. (A first reading also reported short Gutenberg documents; the entry below corrects it.)
 
 **The 318 starting loss.** MaxText starts the token embedding at N(0, 1) (`models/models.py`). With tied embeddings, each token's own row then dominates its logits, so the untrained model predicts its input token. Dividing the logits by the square root of the width does not remove this: in a test it still began at twice the loss of a uniform guess. The 500M model now has its own output head, MaxText's default (`logits_via_embedding=false`), started at about 1/√width. That adds 41.9M parameters (579.4M in all) and no compute per token. A test shows the untied model starting within 1 nat of a uniform guess. `Config.tied` stays true by default, so the version 2 checkpoints still load.
 
@@ -308,3 +308,14 @@ The drill-only job (`artifacts/storygpt-v2/colab-drill-1/`) got a free Colab TPU
 - **Kill and resume: passed.** The run was killed at step 45 and resumed from the checkpoint of step 20. It then finished at step 59. The resumed losses at steps 21, 22 and 23 (4.780, 4.498, 4.224) equal those of the first run at the same steps. The checkpoint of step 40 was most likely still being written when the run was killed. Checkpoints take 18.75 GB for four of them, about 4.7 GB each.
 
 Before the main run, a drill on the Kaggle v5e-8 itself is still needed, because the distributed-setup fix has only run on Colab.
+
+### 26 December 2026: proxy corpus rebuilt, T4 sweep and Kaggle drill pushed
+
+- **`storygpt-v3-corpus-proxy-2` completed** in 3,333 seconds, with receipt status complete and exit code 0. All 18 receipt hashes and all 16 manifest hashes match. The build is reproducible: its manifest (SHA-256 `5b0cbc8b…`), tokenizer and both shards are byte for byte those of the first build.
+- **Correction: the "short Gutenberg documents" were a measuring mistake.** I had split the stream at END tokens. But a document longer than one 2,049-token row fills whole rows, and its end is packed into a later row behind other documents, so those ends looked like tiny documents. The real problem is the section length. A 1,500-word section is about 2,050 tokens at Gutenberg's 1.35–1.38 tokens per word, just over one row. That is why 18% of children's book sections and 41% of fiction sections spill into a second row, as do 4–7% of web documents. A spilled end starts its row mid-sentence and trains without its context. Sections are now cut at 1,200 words, about 1,650 tokens, with a test that the limit fits a row. The proxy corpus keeps the old cut; the full build will use the new one.
+- **The T4 learning-rate sweep was pushed** as `storygpt-v3-rates-1` (peak 1e-3 and 2e-3) and `storygpt-v3-rates-2` (4e-3 and 8e-3), one rate per T4. All four arms use the same settings:
+  - a 50M proxy: 12 layers × 512, 8 query and 2 key-value heads, hidden 1408, RoPE base 1e5, tied embeddings;
+  - batch 64 rows (131k tokens), 2,300 steps (0.30B tokens) and 100 warmup steps, with a cosine schedule to a tenth of the peak;
+  - an evaluation every 500 steps on the 5,267 proxy validation rows.
+  Micro-batches are 4 rows, because the document mask with grouped-query heads may fall back to plain attention on a T4.
+- **The Kaggle v5e-8 drill was pushed** as `storygpt-v3-tpu-drill`: 500M with the untied head, a 12-step speed check, then kill at step 45 and resume.
