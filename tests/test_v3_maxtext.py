@@ -1,8 +1,8 @@
 """Version 3 MaxText bridge checks, on CPU with forward passes only: no optimizer step runs here.
 
-MaxText itself does not install on the Mac, so `maxtext_forward` below rewrites its Qwen3 decoder in JAX from the
+MaxText itself does not install on the Mac, so `storygpt.jax_eval.forward` rewrites its Qwen3 decoder in JAX from the
 MaxText source (models/qwen3.py, layers/attentions.py, attention_op.py, embeddings.py, normalizations.py and
-checkpoint_conversion/utils/param_mapping.py, read on 24 December 2026). It reads weights in MaxText's scanned layout,
+checkpoint_conversion/utils/param_mapping.py, read on 24 December 2026). These tests check it against StoryGPT. It reads weights in MaxText's scanned layout,
 with the layer axis at `param_scan_axis` 1, and restarts positions at each packed document, as MaxText's packing does.
 """
 
@@ -18,6 +18,7 @@ import numpy as np
 import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from storygpt.jax_eval import forward
 from storygpt.maxtext import V3_500M, maxtext_config, to_state_dict
 from storygpt.model import Config, StoryGPT
 
@@ -57,51 +58,10 @@ def random_params(config, seed=0):
     return {"params": {"token_embedder": {"embedding": weight(config.vocab_size, d)}, "decoder": decoder}}
 
 
-def maxtext_forward(params, config, tokens, segments):
-    params = jax.tree.map(jnp.asarray, params)["params"]
-    eps, h, groups = config.norm_eps, config.head_dim, config.heads // config.num_kv_heads
-
-    def norm(x, scale):  # normalizations.RMSNorm
-        x = x.astype(jnp.float32)
-        return x * jax.lax.rsqrt(jnp.mean(x * x, -1, keepdims=True) + eps) * scale
-
-    def rope(x, position):  # embeddings.RotaryEmbedding with rope_min_timescale 1
-        timescale = config.rope_theta ** (2 * jnp.arange(h // 2) / h)
-        angle = position[:, :, None, None] / timescale
-        x1, x2 = jnp.split(x, 2, -1)
-        return jnp.concatenate([x1 * jnp.cos(angle) - x2 * jnp.sin(angle), x2 * jnp.cos(angle) + x1 * jnp.sin(angle)], -1)
-
-    batch, length = tokens.shape
-    # Packed MaxText rows count positions from 0 in every document.
-    starts = jnp.concatenate([jnp.ones((batch, 1), bool), segments[:, 1:] != segments[:, :-1]], 1)
-    index = jnp.broadcast_to(jnp.arange(length), (batch, length))
-    positions = index - jax.lax.cummax(jnp.where(starts, index, 0), axis=1)
-    causal = jnp.tril(jnp.ones((length, length), bool))
-    mask = (segments[:, :, None] == segments[:, None, :]) & causal  # attention_op.generate_attention_mask
-
-    x = params["token_embedder"]["embedding"][tokens]
-    for i in range(config.layers):
-        layer = jax.tree.map(lambda w: jax.lax.index_in_dim(w, i, axis=1 if w.ndim > 1 else 0, keepdims=False),
-                             params["decoder"]["layers"])
-        attention = layer["self_attention"]
-        y = norm(x, layer["pre_self_attention_layer_norm"]["scale"])
-        q = jnp.einsum("btd,dnh->btnh", y, attention["query"]["kernel"])
-        k = jnp.einsum("btd,dkh->btkh", y, attention["key"]["kernel"])
-        v = jnp.einsum("btd,dkh->btkh", y, attention["value"]["kernel"])
-        q = rope(norm(q, attention["query_norm"]["scale"]), positions) * h ** -0.5  # query_pre_attn_scalar
-        k = rope(norm(k, attention["key_norm"]["scale"]), positions)
-        q = q.reshape(batch, length, config.num_kv_heads, groups, h)  # query head n uses key head n // groups
-        scores = jnp.einsum("btkgh,bskh->bkgts", q, k)
-        scores = jnp.where(mask[:, None, None], scores, -1e30)
-        y = jnp.einsum("bkgts,bskh->btkgh", jax.nn.softmax(scores, -1), v).reshape(batch, length, config.heads, h)
-        x = x + jnp.einsum("btnh,nhd->btd", y, attention["out"]["kernel"])
-        y = norm(x, layer["post_self_attention_layer_norm"]["scale"])
-        mlp = layer["mlp"]
-        y = jax.nn.silu(y @ mlp["wi_0"]["kernel"]) * (y @ mlp["wi_1"]["kernel"])
-        x = x + y @ mlp["wo"]["kernel"]
-    x = norm(x, params["decoder"]["decoder_norm"]["scale"])
-    # Tied: logits_via_embedding without normalize_embedding_logits. Untied: the logits_dense head.
-    return x @ params["token_embedder"]["embedding"].T if config.tied else x @ params["decoder"]["logits_dense"]["kernel"]
+def shape_of(config):
+    """The shape dict storygpt.jax_eval and cloud/maxtext_run.py take, for one of our configs."""
+    return {"layers": config.layers, "width": config.width, "heads": config.heads, "kv_heads": config.num_kv_heads,
+            "hidden": config.hidden, "rope_theta": config.rope_theta, "norm_eps": config.norm_eps}
 
 
 class ConversionTests(unittest.TestCase):
@@ -116,7 +76,7 @@ class ConversionTests(unittest.TestCase):
             model = StoryGPT(config)
             model.load_state_dict(to_state_dict(params, config))
             for segments in (self.segments, torch.ones_like(self.tokens)):
-                expected = maxtext_forward(params, config, jnp.asarray(self.tokens.numpy()),
+                expected = forward(params, shape_of(config), jnp.asarray(self.tokens.numpy()),
                                            jnp.asarray(segments.numpy()))
                 with self.subTest(tied=config.tied, segments=segments[:, -1].tolist()), torch.no_grad():
                     torch.testing.assert_close(model(self.tokens, segments=segments),

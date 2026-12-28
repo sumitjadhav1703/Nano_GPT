@@ -22,6 +22,7 @@ from torch.nn.parallel import DistributedDataParallel
 
 from .generate import FORMAT, load_model
 from .model import Config, StoryGPT, segments, summed_loss  # segments: re-exported for tests
+from .shards import CORPUS_V3, verify_corpus
 from .tokenizer import PAD
 
 ROW = 513
@@ -84,9 +85,6 @@ def map_rows(path, row=ROW):
     return np.memmap(path, dtype="<u2", mode="r").reshape(-1, row)
 
 
-CORPUS_V3 = "storygpt-corpus-v3"
-
-
 def data_shape(manifest):
     """(row length, vocabulary size, whether attention stops at document ends) of a data folder."""
     if manifest.get("schema") == CORPUS_V3:
@@ -98,32 +96,6 @@ def tokenizer_sha256(manifest):
     if manifest.get("schema") == CORPUS_V3:
         return manifest["tokenizer"]["sha256"]
     return manifest["files"]["tokenizer.json"]["sha256"]
-
-
-def _check_file(folder, name, sha256):
-    path = folder / name
-    if not path.is_file():
-        raise ValueError(f"Data file is missing: {name}")
-    with path.open("rb") as stream:
-        if hashlib.file_digest(stream, "sha256").hexdigest() != sha256:
-            raise ValueError(f"Data file does not match its SHA-256: {name}")
-    return path
-
-
-def verify_corpus(folder, manifest, vocab_size):
-    """Check a version 3 corpus folder: tokenizer, training shards and validation files."""
-    row = manifest["row"]
-    _check_file(folder, "tokenizer.json", manifest["tokenizer"]["sha256"])
-    if not manifest["shards"] or not manifest["validation"]:
-        raise ValueError("The manifest lists no training shards or no validation files")
-    for name, record in {**manifest["shards"], **manifest["validation"]}.items():
-        path = _check_file(folder, name, record["sha256"])
-        if path.stat().st_size != record["rows"] * row * 2:
-            raise ValueError(f"Data file does not hold {record['rows']} rows: {name}")
-        rows = map_rows(path, row)
-        for start in range(0, len(rows), 65536):
-            if rows[start:start + 65536].max() >= vocab_size:
-                raise ValueError(f"Data file has tokens outside the vocabulary: {name}")
 
 
 def verify_data(folder, vocab_size=None):
