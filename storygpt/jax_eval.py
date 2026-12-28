@@ -114,3 +114,22 @@ def restore(step_folder):
     tree = getattr(metadata, "tree", metadata)
     arguments = jax.tree.map(lambda _: ocp.RestoreArgs(restore_type=np.ndarray), tree)
     return model_params(checkpointer.restore(path, restore_args=arguments))
+
+
+def main():
+    """python -m storygpt.jax_eval STEP_FOLDER CORPUS_FOLDER SHAPE_JSON prints the per-source losses of the corpus
+    validation files as one JSON line."""
+    import json
+    import sys
+    step, corpus, shape = sys.argv[1:]
+    jax.config.update("jax_default_matmul_precision", "highest")
+    folder = Path(corpus)
+    manifest = json.loads((folder / "manifest.json").read_text())
+    sources = {name.removeprefix("val-").removesuffix(".bin"):
+               np.memmap(folder / name, dtype="<u2", mode="r").reshape(-1, manifest["row"])
+               for name in sorted(manifest["validation"])}
+    print(json.dumps(source_losses(restore(step), json.loads(shape), sources)))
+
+
+if __name__ == "__main__":
+    main()

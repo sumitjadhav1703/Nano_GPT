@@ -3,7 +3,7 @@ import unittest
 
 from storygpt.maxtext import V3_500M, maxtext_config
 
-from cloud.maxtext_run import SHAPES, overrides, read_eval, read_steps, summary
+from cloud.maxtext_run import SHAPES, best_pick, overrides, read_eval, read_steps, summary
 
 
 LOG = """I1224 step stuff
@@ -135,6 +135,17 @@ class ReadStepsTest(unittest.TestCase):
 
     def test_summary_of_a_failed_run_is_empty(self):
         self.assertEqual(summary([], skip=2, peak=197.0), {"steps": 0})
+
+
+class BestPickTest(unittest.TestCase):
+    def test_the_lowest_finished_pick_arm_wins(self):
+        arms = {"lr1e-3": {"pick": True, "mean_loss": 3.1}, "lr2e-3": {"pick": True, "mean_loss": 3.0},
+                "lr4e-3": {"pick": True, "mean_loss": float("nan")}, "muon": {"mean_loss": 2.5},
+                "lr8e-3": {"pick": True}}
+        self.assertEqual(best_pick(arms), "lr2e-3")
+
+    def test_no_finished_pick_arm_gives_none(self):
+        self.assertIsNone(best_pick({"a": {"pick": True}, "b": {"mean_loss": 1.0}}))
 
 
 if __name__ == "__main__":

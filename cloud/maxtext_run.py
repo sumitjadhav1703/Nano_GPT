@@ -1,7 +1,18 @@
-"""MaxText command lines for our own decoder shapes, and the reading of MaxText's step log."""
+"""MaxText for our own decoder shapes: installing it, its command lines, running it, and reading its log."""
 
+import json
+import math
+import os
+from pathlib import Path
 import re
+import signal
 import statistics
+import subprocess
+import time
+
+from cloud.common import install_engine
+
+PEAK = 197.0  # bf16 TFLOP/s of one v5e chip
 
 # Our version 3 shapes. Standalone, because the TPU machine may lack torch; a test checks them against
 # storygpt.maxtext.maxtext_config, which the checkpoint converter reads.
@@ -81,3 +92,76 @@ def summary(steps, skip, peak):
             "tflops": tflops, "mfu": tflops / peak,
             "tokens_per_device": statistics.median(step["tokens"] for step in timed),
             "last_loss": steps[-1]["loss"]}
+
+
+def best_pick(arms):
+    """The finished arm marked pick with the lowest mean per-source validation loss, or None."""
+    done = {name: arm["mean_loss"] for name, arm in arms.items()
+            if arm.get("pick") and math.isfinite(arm.get("mean_loss", math.nan))}
+    return min(done, key=done.get) if done else None
+
+
+def start_engine(install, venv="/tmp/maxtext"):
+    """Install MaxText into its own environment. Returns what running it needs, and details for the record."""
+    started = time.monotonic()
+    attempt = install_engine(venv, install)
+    environment = os.environ | {"VIRTUAL_ENV": venv, "PATH": f"{venv}/bin:" + os.environ["PATH"],
+                                "PYTHONUNBUFFERED": "1"}
+    extra = subprocess.run(["install_tpu_pre_train_extra_deps"], env=environment, capture_output=True, text=True)
+    python = f"{venv}/bin/python"
+
+    def shell(command):
+        done = subprocess.run(command, shell=True, capture_output=True, text=True, env=environment)
+        return (done.stdout + done.stderr).strip()
+
+    details = {
+        "install_seconds": round(time.monotonic() - started), "install_attempt": attempt,
+        "extra_deps_exit": extra.returncode, "extra_deps_tail": (extra.stdout + extra.stderr)[-2000:],
+        "devices": shell(f"{python} -c 'import jax; print(jax.devices()); print(jax.devices()[0].device_kind)'"),
+        "maxtext": shell(f"{python} -m pip show maxtext 2>/dev/null | head -2 || {python} -c 'import maxtext'"),
+    }
+    found = shell(f"{python} -c \"import maxtext, pathlib; "
+                  f"print(next(pathlib.Path(maxtext.__file__).parent.rglob('configs/base.yml')))\"")
+    base = Path(found.splitlines()[-1]) if found else None
+    if not base or not base.is_file():
+        raise RuntimeError("MaxText base.yml not found: " + found[-500:])
+    modules = ["maxtext.trainers.pre_train.train", "MaxText.train"]
+    module = next((name for name in modules if subprocess.run([python, "-c", f"import {name}"], env=environment,
+                                                               capture_output=True).returncode == 0), modules[0])
+    return {"python": python, "module": module, "base": base, "environment": environment,
+            "details": details | {"base_yml": str(base), "train_module": module}}
+
+
+def stop_group(process):
+    """Kill MaxText and every child: a forked child keeps the TPU open, and the next run then cannot start."""
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    process.wait()
+    for _ in range(60):
+        try:
+            os.killpg(process.pid, 0)
+        except ProcessLookupError:
+            return
+        time.sleep(2)
+    print("STILL_RUNNING", process.pid, flush=True)
+
+
+def run(engine, path, arguments, timeout, stop_after=None):
+    """Run MaxText once with its log in `path`; with stop_after, kill it once that step is logged.
+    Returns the log text and the exit code."""
+    with Path(path).open("w") as stream:
+        process = subprocess.Popen([engine["python"], "-m", engine["module"], str(engine["base"]), *arguments],
+                                   env=engine["environment"], stdout=stream, stderr=subprocess.STDOUT,
+                                   start_new_session=True)
+        end = time.monotonic() + timeout
+        while process.poll() is None and time.monotonic() < end:
+            time.sleep(5)
+            if stop_after is not None and any(step["step"] >= stop_after for step in read_steps(Path(path).read_text())):
+                break
+        stop_group(process)
+    text = Path(path).read_text()
+    print("RUN", Path(path).stem, process.returncode, json.dumps(summary(read_steps(text), skip=3, peak=PEAK)),
+          flush=True)
+    return text, process.returncode

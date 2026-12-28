@@ -5,17 +5,14 @@ job: {"install": [uv pip arguments], "wall-seconds", "steps", "sizes": ["125m", 
 Writes bench.json (speed per size, the drill result, the machine) and every MaxText log under logs/.
 """
 import json
-import os
 from pathlib import Path
 import shutil
-import signal
 import subprocess
 import time
 
-from cloud.common import OUTPUT, install_engine, log, write_receipt
-from cloud.maxtext_run import SHAPES, overrides, read_steps, summary
+from cloud.common import OUTPUT, log, write_receipt
+from cloud.maxtext_run import PEAK, SHAPES, overrides, read_steps, run, start_engine, summary
 
-PEAK = 197.0  # bf16 TFLOP/s of one v5e chip
 started = time.monotonic()
 deadline = started + job["wall-seconds"]
 logs, runs = OUTPUT / "logs", Path("/tmp/runs")
@@ -35,63 +32,20 @@ def save():
 for name, command in {"cpus": "nproc", "memory": "free -h", "disk": "df -h /kaggle/working /tmp",
                       "python": "python3 --version"}.items():
     result["machine"][name] = shell(command)
-venv = "/tmp/maxtext"
-attempt = install_engine(venv, job["install"])
-environment = os.environ | {"VIRTUAL_ENV": venv, "PATH": f"{venv}/bin:" + os.environ["PATH"], "PYTHONUNBUFFERED": "1"}
-extra = subprocess.run(["install_tpu_pre_train_extra_deps"], env=environment, capture_output=True, text=True)
-python = f"{venv}/bin/python"
-result["machine"] |= {
-    "install_seconds": round(time.monotonic() - started), "install_attempt": attempt,
-    "extra_deps_exit": extra.returncode, "extra_deps_tail": (extra.stdout + extra.stderr)[-2000:],
-    "devices": shell(f"{python} -c 'import jax; print(jax.devices()); print(jax.devices()[0].device_kind)'"),
-    "maxtext": shell(f"{python} -m pip show maxtext 2>/dev/null | head -2 || {python} -c 'import maxtext'"),
-}
-found = shell(f"{python} -c \"import maxtext, pathlib; print(next(pathlib.Path(maxtext.__file__).parent.rglob('configs/base.yml')))\"")
-base = Path(found.splitlines()[-1]) if found else None
-if not base or not base.is_file():
-    result["machine"]["error"] = "base.yml not found: " + found[-500:]
+try:
+    engine = start_engine(job["install"])
+except RuntimeError as error:
+    result["machine"]["error"] = str(error)
     save()
     raise SystemExit("MaxText base.yml not found")
-shutil.copy(base, OUTPUT / "base.yml")  # the exact settings of this version, for the record
-modules = ["maxtext.trainers.pre_train.train", "MaxText.train"]
-module = next((name for name in modules if subprocess.run([python, "-c", f"import {name}"], env=environment,
-                                                           capture_output=True).returncode == 0), modules[0])
-result["machine"] |= {"base_yml": str(base), "train_module": module}
+result["machine"] |= engine["details"]
+shutil.copy(engine["base"], OUTPUT / "base.yml")  # the exact settings of this version, for the record
 log("MAXTEXT", json.dumps(result["machine"])[:3000])
 save()
 
 
-def stop_group(process):
-    """Kill MaxText and every child: a forked child keeps the TPU open, and the next run then cannot start."""
-    try:
-        os.killpg(process.pid, signal.SIGKILL)
-    except ProcessLookupError:
-        pass
-    process.wait()
-    for _ in range(60):
-        try:
-            os.killpg(process.pid, 0)
-        except ProcessLookupError:
-            return
-        time.sleep(2)
-    log("STILL_RUNNING", process.pid)
-
-
 def train(label, arguments, timeout, stop_after=None):
-    """Run MaxText once; with stop_after, kill it once that step is logged. Returns the log text."""
-    path = logs / f"{label}.log"
-    with path.open("w") as stream:
-        process = subprocess.Popen([python, "-m", module, str(base), *arguments], env=environment,
-                                   stdout=stream, stderr=subprocess.STDOUT, start_new_session=True)
-        end = min(time.monotonic() + timeout, deadline)
-        while process.poll() is None and time.monotonic() < end:
-            time.sleep(5)
-            if stop_after is not None and any(step["step"] >= stop_after for step in read_steps(path.read_text())):
-                break
-        stop_group(process)
-    text = path.read_text()
-    log("RUN", label, process.returncode, json.dumps(summary(read_steps(text), skip=3, peak=PEAK)))
-    return text, process.returncode
+    return run(engine, logs / f"{label}.log", arguments, min(timeout, deadline - time.monotonic()), stop_after)
 
 
 for size in job["sizes"]:
