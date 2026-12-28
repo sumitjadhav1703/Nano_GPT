@@ -362,3 +362,31 @@ The T4 sweep gives the 50M point. The 125M point and the Muon arm run on the TPU
    - Which parameters stay on AdamW must be checked: embeddings, the output head and the norm gains.
    - Adopt Muon only if it beats AdamW by a clear margin at equal tokens. The plan's prior gain is 1.1× at 1B.
 5. **Cost:** about 5 TPU hours for the four 125M arms, out of the approved 15. About 0.4 hours are used so far: two speed tests and a drill on Kaggle. The Colab runs are not counted.
+
+### 28 December 2026: the ablation corpora and the MaxText data bridge
+
+**Ablation corpora.** Four Kaggle CPU jobs were pushed on 28 December. Each is built with the frozen proxy tokenizer (`73945522…`, mounted from `storygpt-v3-corpus-proxy-2`) and the 1,200-word sections:
+
+| Phase | Tokens | Story share |
+|---|---:|---|
+| `abl_s45` | 1.6B | the phase-1 shares: 42.5% narrative, 5% requests, 52.5% general |
+| `abl_s30` | 1.6B | 30% narrative; the general share grows to 65% |
+| `abl_s60` | 1.6B | 60% narrative; the general share shrinks to 35% |
+| `abl_anneal` | 0.4B | the phase-2 (anneal) shares |
+
+Each group keeps its inner proportions, and the request share stays at 5%. Every phase holds out the same 1,000 validation documents per source as the proxy corpus.
+
+**Bridge.** MaxText 0.2.7 reads pre-tokenized parquet with `dataset_type=grain`, `grain_file_type=parquet` and `tokenize_train_data=false`, then packs records first-fit.
+- `storygpt/maxtext_data.py` writes one record per document, in a seeded shuffle. MaxText's own shuffle covers only a window of 100 records.
+- Records follow the trainer's rule: a document starts at each row start and after each END, and PAD is dropped.
+- MaxText shifts targets left without regard to documents, and masks attention per record. So a document's END predicts the next record's first token from inside its own document, exactly as `summed_loss` does on our rows. The 50M T4 losses and the TPU losses therefore measure the same thing.
+- MaxText always loads a tokenizer to learn the pad ID, so the job gives it ours (`tokenizer_type=huggingface`).
+
+**Scoring.** `storygpt/jax_eval.py` scores restored MaxText weights per validation source in plain JAX. It is the reference decoder that the tests check against StoryGPT, and it needs no torch, which the TPU image lacks.
+
+**Job.** `cloud/tpu_ablate.py` runs a list of arms:
+- An arm marked "pick" competes on its mean per-source loss. Later arms can take the best pick's rate.
+- An anneal arm starts from its parent's checkpoint at 80% of the steps, where the WSD decay starts, and decays on the anneal data.
+- MoE arms are scored by MaxText's eval loss only.
+
+The local suite has 404 tests, all passing. A Colab v5e-1 rehearsal on a 3,000-row slice of the proxy corpus comes before any Kaggle TPU push.
