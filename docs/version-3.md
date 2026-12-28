@@ -319,3 +319,24 @@ Before the main run, a drill on the Kaggle v5e-8 itself is still needed, because
   - an evaluation every 500 steps on the 5,267 proxy validation rows.
   Micro-batches are 4 rows, because the document mask with grouped-query heads may fall back to plain attention on a T4.
 - **The Kaggle v5e-8 drill was pushed** as `storygpt-v3-tpu-drill`: 500M with the untied head, a 12-step speed check, then kill at step 45 and resume.
+
+### 28 December 2026: T4 learning-rate sweep (plan step 5) and the Kaggle drill
+
+**Kaggle v5e-8 drill: passed** (`storygpt-v3-tpu-drill`, 609 seconds, all 5 receipt hashes match). The 500M model with the untied head started at loss 10.896 and ran at 78.7 TFLOP/s per chip, 39.9% MFU and 21,461 tokens/s per chip, the same as the tied head. Killed at step 45, it resumed from the checkpoint of step 40 and finished at step 59. The resumed losses at steps 41 to 44 (7.905, 7.871, 7.838, 7.808) equal those of the first run. The distributed-setup fix works on Kaggle. Every rehearsal item the plan asks for before a main run has now passed on the machine the main run would use.
+
+**Learning-rate sweep on a 50M proxy.** The four runs used the proxy corpus, the same seed and the same order of rows; only the peak rate differed. All jobs completed, and all 42 receipt hashes match. Every arm ran all 2,300 steps (298.9M tokens) with no skipped fp16 steps, peaking at 12.5 GB of the T4's 15 GB. Each took about 5.7 hours.
+
+Mean validation loss (nats per token over the 13 proxy sources):
+
+| Peak rate | Step 500 | 1000 | 1500 | 2000 | 2300 (final) |
+|---:|---:|---:|---:|---:|---:|
+| 1e-3 | 3.636 | 3.108 | 2.919 | 2.819 | 2.789 |
+| **2e-3** | **3.566** | **3.099** | **2.902** | **2.793** | **2.760** |
+| 4e-3 | 3.651 | 3.159 | 2.949 | 2.824 | 2.787 |
+| 8e-3 | 3.955 | 3.291 | 3.045 | 2.895 | 2.848 |
+
+- **2e-3 is best**, lower than every other rate on all 13 sources, at every evaluation. A quadratic in log rate through 1e-3, 2e-3 and 4e-3 has its minimum at 2.03e-3. The curve is shallow: half and double the best rate both cost about 0.03 nats. 8e-3 costs 0.09.
+- **How sure:** each rate ran once, so there is no measured seed noise. The ordering is the same on every source and every evaluation, but those are not independent checks, since all arms share the data order. The 0.03-nat margins are larger than the seed differences usual for runs of this size (an estimate, not measured here). The best rate lies between about 1.4e-3 and 2.8e-3.
+- **Stability:** the gradient norm peaked during warmup (1.5–2.2) in every arm. All four show a jump in training loss at steps 1120 and 2180, on the same rows, so it comes from the data, not the rate.
+- **Speed:** 15,971 and 15,445 tokens/s per T4 for rates-1, and 13,214 and 13,279 for rates-2. The difference is between the two Kaggle machines, not the rates.
+- **What it means for 500M:** this is one point of the trend that plan step 5 fits. Larger models want lower rates, and the Step Law prior gives about 1.5e-3 for 500M. The proxy also differs from the main run: it uses PyTorch, fp16, tied embeddings and a cosine schedule, against MaxText, bf16, an untied head and WSD. So the 500M rate comes from the 125M TPU proxy and the short 500M checks, with this result as the small-model anchor.
