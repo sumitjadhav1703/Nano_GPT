@@ -390,3 +390,46 @@ Each group keeps its inner proportions, and the request share stays at 5%. Every
 - MoE arms are scored by MaxText's eval loss only.
 
 The local suite has 404 tests, all passing. A Colab v5e-1 rehearsal on a 3,000-row slice of the proxy corpus comes before any Kaggle TPU push.
+
+### 28 December 2026: ablation corpora complete, TPU session A queued
+
+**Corpora.** All four jobs completed, and every receipt hash matches.
+
+| Corpus | Manifest SHA-256 | Tokens | Documents | Build time |
+|---|---|---:|---:|---:|
+| `abl_s45` | `af27ebde…` | 1,600,004,178 | 2,763,498 | 90 min |
+| `abl_s30` | `e0d39939…` | 1,600,003,260 | 2,560,187 | 88 min |
+| `abl_s60` | `65e5ed57…` | 1,600,004,859 | 3,051,414 | 107 min |
+| `abl_anneal` | `ac66ef44…` | 400,002,928 | 981,526 | 30 min |
+
+- The realized shares equal the planned ones to three decimals. No source ran out or repeated.
+- Padding is 0.5–0.7% of rows, down from 0.84% with the old 1,500-word cut.
+- All four use the frozen tokenizer `73945522…`.
+- The three story-share corpora have byte-identical validation files, so their per-source losses compare directly.
+- One decoded document per sampled source read as clean text.
+
+**Rehearsal moved to Kaggle.**
+- The Colab v5e-1 rehearsal failed in 15 seconds, because Colab's `/kaggle/input` is read-only. After the fix, Colab had no free TPU in four tries over an hour.
+- A single chip would also miss eight-chip problems, such as restoring sharded weights.
+- So each Kaggle session now starts with short smoke arms of 20–40 steps. Each smoke arm checks:
+  - exit 0;
+  - a start loss between 10 and 11.5;
+  - a loss that falls by more than 1;
+  - a saved checkpoint and eval lines;
+  - a per-source score for dense arms;
+  - for a branch, a resume right after the branch step.
+- A failing smoke arm stops the session within about half an hour.
+
+**Session A** (`storygpt-v3-tpu-ablate-a`, queued 28 December, about 7.5 TPU hours estimated) runs on the 125M shape, with 2,861 steps of 0.5M tokens (1.5B tokens) per arm:
+1. smoke arms for AdamW, the anneal branch and Muon;
+2. AdamW at peak rates 1e-3, 2e-3 and 4e-3 on `abl_s45`, competing as picks;
+3. Muon at the best rate;
+4. `abl_s30` and `abl_s60` at the best rate;
+5. the anneal branch of the best arm.
+
+**Session B** (`storygpt-v3-tpu-ablate-b`, rendered, about 6 TPU hours estimated) waits, because Kaggle refused it: "Maximum batch TPU session count of 1 reached". It runs:
+1. smoke arms for MoE and 500M;
+2. `wide` and `moe` at 2e-3, each on 1.5B tokens of `abl_s45`;
+3. 500M at 1e-3, 1.5e-3 and 2e-3, each on 0.4B tokens.
+
+**Budget.** About 13.5 of the approved 15 TPU hours for both sessions, with 0.36 used before.
