@@ -396,6 +396,17 @@ class PieceTests(unittest.TestCase):
         proxy = mix["phases"]["proxy"]
         self.assertEqual((proxy["tokens"], proxy["parts"], proxy["shares"]), (600_000_000, 1, shares))
         self.assertNotIn("validation", proxy)   # the same 1000 held-out documents per source as phase 1
+        # The ablation sets change only the narrative share; each group keeps its inner proportions.
+        for name, narrative in (("abl_s45", .425), ("abl_s30", .30), ("abl_s60", .60)):
+            phase = mix["phases"][name]
+            self.assertEqual((phase["tokens"], phase["parts"]), (1_600_000_000, 1), name)
+            self.assertAlmostEqual(sum(phase["shares"].values()), 1, places=9)
+            scale = {"narrative": narrative / .425, "requests": 1, "general": (.95 - narrative) / .525}
+            for group, names in groups.items():
+                for source in names:
+                    self.assertAlmostEqual(phase["shares"][source], shares[source] * scale[group], places=9)
+        abl_anneal = mix["phases"]["abl_anneal"]
+        self.assertEqual((abl_anneal["tokens"], abl_anneal["parts"], abl_anneal["shares"]), (400_000_000, 1, anneal))
         # Each phase fits under the 20 GB output cap in its parts.
         for phase in mix["phases"].values():
             self.assertLess(phase["tokens"] * 2 / phase["parts"], 19e9)

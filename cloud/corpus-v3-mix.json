@@ -249,6 +249,81 @@
     "simplestories_requests": 0.015
    }
   },
+  "abl_s45": {
+   "tokens": 1600000000,
+   "parts": 1,
+   "shares": {
+    "fineweb_edu": 0.325,
+    "dclm_edu": 0.1,
+    "cosmo_textbooks": 0.07,
+    "wikipedia": 0.03,
+    "cosmo_stories": 0.15,
+    "cosmo_v2_stories": 0.05,
+    "gutenberg_children": 0.07,
+    "gutenberg_fiction": 0.03,
+    "simplestories": 0.075,
+    "tinystories": 0.05,
+    "tinystories_instruct": 0.02,
+    "cosmo_story_requests": 0.015,
+    "simplestories_requests": 0.015
+   }
+  },
+  "abl_s30": {
+   "tokens": 1600000000,
+   "parts": 1,
+   "shares": {
+    "fineweb_edu": 0.402380952381,
+    "dclm_edu": 0.12380952381,
+    "cosmo_textbooks": 0.086666666667,
+    "wikipedia": 0.037142857143,
+    "cosmo_stories": 0.105882352941,
+    "cosmo_v2_stories": 0.035294117647,
+    "gutenberg_children": 0.049411764706,
+    "gutenberg_fiction": 0.021176470588,
+    "simplestories": 0.052941176471,
+    "tinystories": 0.035294117647,
+    "tinystories_instruct": 0.02,
+    "cosmo_story_requests": 0.015,
+    "simplestories_requests": 0.015
+   }
+  },
+  "abl_s60": {
+   "tokens": 1600000000,
+   "parts": 1,
+   "shares": {
+    "fineweb_edu": 0.216666666667,
+    "dclm_edu": 0.066666666667,
+    "cosmo_textbooks": 0.046666666667,
+    "wikipedia": 0.02,
+    "cosmo_stories": 0.211764705882,
+    "cosmo_v2_stories": 0.070588235294,
+    "gutenberg_children": 0.098823529412,
+    "gutenberg_fiction": 0.042352941176,
+    "simplestories": 0.105882352941,
+    "tinystories": 0.070588235294,
+    "tinystories_instruct": 0.02,
+    "cosmo_story_requests": 0.015,
+    "simplestories_requests": 0.015
+   }
+  },
+  "abl_anneal": {
+   "tokens": 400000000,
+   "parts": 1,
+   "shares": {
+    "simplestories": 0.15,
+    "tinystories": 0.125,
+    "cosmo_children_stories": 0.1,
+    "gutenberg_children": 0.075,
+    "tinystories_instruct": 0.05,
+    "simplestories_requests": 0.05,
+    "cosmo_story_requests": 0.05,
+    "cosmo_stories": 0.05,
+    "gutenberg_fiction": 0.05,
+    "fineweb_edu_top": 0.15,
+    "cosmo_textbooks": 0.1,
+    "wikipedia_simple": 0.05
+   }
+  },
   "smoke": {
    "tokens": 40000000,
    "parts": 1,
