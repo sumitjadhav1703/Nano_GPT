@@ -340,3 +340,25 @@ Mean validation loss (nats per token over the 13 proxy sources):
 - **Stability:** the gradient norm peaked during warmup (1.5–2.2) in every arm. All four show a jump in training loss at steps 1120 and 2180, on the same rows, so it comes from the data, not the rate.
 - **Speed:** 15,971 and 15,445 tokens/s per T4 for rates-1, and 13,214 and 13,279 for rates-2. The difference is between the two Kaggle machines, not the rates.
 - **What it means for 500M:** this is one point of the trend that plan step 5 fits. Larger models want lower rates, and the Step Law prior gives about 1.5e-3 for 500M. The proxy also differs from the main run: it uses PyTorch, fp16, tied embeddings and a cosine schedule, against MaxText, bf16, an untied head and WSD. So the 500M rate comes from the 125M TPU proxy and the short 500M checks, with this result as the small-model anchor.
+
+### 28 December 2026: plan for the 125M TPU proxy and the Muon arm (not started)
+
+The T4 sweep gives the 50M point. The 125M point and the Muon arm run on the TPU in MaxText, the trainer of the main run. Settings come from `base.yml` of MaxText 0.2.7.
+
+1. **Data bridge.** MaxText cannot read our `.bin` rows yet. The plan is to write each document as one pre-tokenized record and let MaxText pack them:
+   - Format: parquet for the Grain pipeline (`dataset_type=grain`, `grain_file_type=parquet`, `tokenize_train_data=false`, `packing=true`, `grain_packing_type=first_fit`). The fallback is Megatron mmap (`mmap_eod_id=3`, `reset_attention_mask=true`).
+   - `use_stream_chunking=false` must be set. For pre-tokenized data it defaults to a continuous stream with attention across documents.
+   - `add_bos=false` and `add_eos=false`, because our documents already carry STORY and END.
+   - The column name and type that Grain expects must be read from MaxText's `input_pipeline` source before building.
+   - Tests: on CPU, the records join back to the exact token stream of the shards. On the TPU, a short run on real data starts near 10.9 and falls.
+2. **A larger ablation corpus.** 2B tokens at 125M would repeat the 600M proxy corpus 3.3 times. The plan is to build a 2B-token phase with the 1,200-word sections and the phase1 shares, on Kaggle CPU. That should take about 2.7 hours, scaled from the 47-minute proxy build (an estimate).
+3. **125M proxy runs.**
+   - The shape is `SHAPES["125m"]`: 16 × 768, 6 query and 2 key-value heads, hidden 2048, untied.
+   - Batch 0.5M tokens, 2B tokens each, WSD with the decay over the last 20%. Evaluation uses MaxText's own (`eval_interval`, `eval_steps`) on the held-out files.
+   - At the measured 526k tokens/s, one run takes about 1.1 TPU hours (an estimate).
+   - Arms: AdamW at peak 1e-3, 2e-3 and 4e-3, then one Muon arm at the best of them.
+4. **Muon.**
+   - MaxText has it built in (`opt_type=muon`, `muon_type=optax_muon`). With `muon_consistent_rms=0.2`, its updates have the same scale as AdamW's, so the AdamW rate can be reused.
+   - Which parameters stay on AdamW must be checked: embeddings, the output head and the norm gains.
+   - Adopt Muon only if it beats AdamW by a clear margin at equal tokens. The plan's prior gain is 1.1× at 1B.
+5. **Cost:** about 5 TPU hours for the four 125M arms, out of the approved 15. About 0.4 hours are used so far: two speed tests and a drill on Kaggle. The Colab runs are not counted.
