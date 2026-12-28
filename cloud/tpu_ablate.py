@@ -8,6 +8,7 @@ Arms run in order. An arm marked pick competes for "best": the pick with the low
 loss. An arm with a parent starts from the parent's checkpoint at 80% of its steps (before the decay of the WSD
 schedule) and trains the rest on its own corpus. An arm whose minutes no longer fit the wall time is skipped.
 Every dense arm is scored per source on the validation files of the eval corpus by storygpt.jax_eval.
+An arm marked smoke is a short check of the whole path on this machine; if one fails, the session stops there.
 Writes results.json and the MaxText logs; weights stay on the machine.
 """
 import json
@@ -17,8 +18,8 @@ import subprocess
 import time
 
 from cloud.common import OUTPUT, data_folder, log, write_receipt
-from cloud.maxtext_run import (PEAK, SHAPES, best_pick, overrides, read_eval, read_steps, run, start_engine,
-                               summary)
+from cloud.maxtext_run import (PEAK, SHAPES, best_pick, failure, overrides, read_eval, read_steps, run,
+                               start_engine, summary)
 
 started = time.monotonic()
 deadline = started + job["wall-seconds"]
@@ -103,11 +104,13 @@ for arm in job["arms"]:
                "speed": summary(trained, skip=3, peak=PEAK), "eval": read_eval(text),
                "first_steps": [[step["step"], step["loss"]] for step in trained[:3]],
                "last_step": trained[-1]["step"] if trained else None,
+               "last_loss": trained[-1]["loss"] if trained else None,
                "tail": "" if exit_code == 0 else text[-3000:]}
     saved = folder / "checkpoints"
     checkpoints = sorted(int(path.name) for path in saved.iterdir() if path.name.isdigit()) if saved.exists() else []
     record["checkpoints"] = checkpoints
-    if exit_code == 0 and checkpoints and "experts" not in SHAPES[arm["shape"]]:
+    dense = "experts" not in SHAPES[arm["shape"]]
+    if exit_code == 0 and checkpoints and dense:
         try:
             losses = json.loads(in_engine("-m", "storygpt.jax_eval", str(folder / "checkpoints" / str(checkpoints[-1])),
                                           str(folders[job["eval"]]), json.dumps(SHAPES[arm["shape"]])))
@@ -116,12 +119,17 @@ for arm in job["arms"]:
             record["eval_error"] = str(error)[-3000:]
     elif exit_code == 0 and record["eval"]:
         record["mean_loss_maxtext"] = record["eval"][-1]["loss"]
+    record["problem"] = failure(record, dense)
     log("ARM", name, json.dumps({key: record.get(key) for key in ("rate", "exit", "seconds", "mean_loss",
-                                                                   "last_step")}))
+                                                                   "last_step", "problem")}))
     save()
+    if arm.get("smoke") and record["problem"]:
+        results["stopped"] = f"smoke arm {name}: {record['problem']}"
+        log("STOPPED", results["stopped"])
+        break
 
 shutil.rmtree(runs, ignore_errors=True)
 save()
-write_receipt("receipt.json", started, status="complete", job=job)
+write_receipt("receipt.json", started, status="stopped" if "stopped" in results else "complete", job=job)
 log("ABLATE", "COMPLETE", json.dumps({name: arm.get("mean_loss", arm.get("skipped")) for name, arm in
                                       results["arms"].items()}))

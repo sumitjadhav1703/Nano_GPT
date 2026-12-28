@@ -165,3 +165,29 @@ def run(engine, path, arguments, timeout, stop_after=None):
     print("RUN", Path(path).stem, process.returncode, json.dumps(summary(read_steps(text), skip=3, peak=PEAK)),
           flush=True)
     return text, process.returncode
+
+
+def failure(record, dense):
+    """Why a finished arm's record cannot be trusted, or None. A failing smoke arm stops the session early."""
+    steps = record.get("first_steps") or []
+    if record.get("exit") != 0:
+        return f"exit code {record.get('exit')}"
+    if not steps:
+        return "no steps logged"
+    last = record.get("last_loss", math.nan)
+    if "branch_step" in record:
+        if steps[0][0] != record["branch_step"] + 1:
+            return f"did not resume after step {record['branch_step']}: first step {steps[0][0]}"
+        if not math.isfinite(last):
+            return "loss is not finite"
+    elif not 10 <= steps[0][1] <= 11.5:
+        return f"start loss {steps[0][1]}, not about ln 32768 = 10.4"
+    elif not last < steps[0][1] - 1:
+        return f"loss did not fall: {steps[0][1]} to {last}"
+    if not record.get("checkpoints"):
+        return "no checkpoint saved"
+    if not record.get("eval"):
+        return "no eval lines in the log"
+    if dense and record.get("mean_loss") is None:
+        return "no per-source loss: " + str(record.get("eval_error", ""))[-500:]
+    return None

@@ -3,7 +3,7 @@ import unittest
 
 from storygpt.maxtext import V3_500M, maxtext_config
 
-from cloud.maxtext_run import SHAPES, best_pick, overrides, read_eval, read_steps, summary
+from cloud.maxtext_run import SHAPES, best_pick, failure, overrides, read_eval, read_steps, summary
 
 
 LOG = """I1224 step stuff
@@ -146,6 +146,26 @@ class BestPickTest(unittest.TestCase):
 
     def test_no_finished_pick_arm_gives_none(self):
         self.assertIsNone(best_pick({"a": {"pick": True}, "b": {"mean_loss": 1.0}}))
+
+
+class FailureTest(unittest.TestCase):
+    GOOD = {"exit": 0, "first_steps": [[0, 10.9], [1, 10.8], [2, 10.6]], "last_loss": 7.2, "checkpoints": [0, 32, 39],
+            "eval": [{"step": 9, "loss": 8.0, "weights": 1.0}], "mean_loss": 7.5}
+
+    def test_a_clean_run_passes(self):
+        self.assertIsNone(failure(self.GOOD, dense=True))
+        self.assertIsNone(failure(self.GOOD | {"mean_loss": None}, dense=False))
+
+    def test_each_problem_is_named(self):
+        for change, dense, words in (({"exit": 1}, True, "exit"), ({"first_steps": []}, True, "no steps"),
+                                     ({"first_steps": [[0, 12.5]]}, True, "start"),
+                                     ({"last_loss": 10.9}, True, "fall"), ({"last_loss": float("nan")}, True, "fall"),
+                                     ({"checkpoints": []}, True, "checkpoint"), ({"eval": []}, False, "eval"),
+                                     ({"mean_loss": None}, True, "per-source"),
+                                     ({"branch_step": 32}, True, "resume")):
+            with self.subTest(change=change):
+                self.assertIn(words, failure(self.GOOD | change, dense))
+        self.assertIsNone(failure(self.GOOD | {"branch_step": 32, "first_steps": [[33, 7.9]]}, True))
 
 
 if __name__ == "__main__":
